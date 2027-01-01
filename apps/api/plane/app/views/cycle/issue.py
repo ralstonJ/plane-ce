@@ -199,6 +199,7 @@ class CycleIssueViewSet(BaseViewSet):
                         slug=slug,
                         project_id=project_id,
                         filters=filters,
+                        queryset=total_issue_queryset,  # TEAMOS: the calendar's days, which Plane's cycle list left out
                     ),
                     group_by_field_name=group_by,
                     count_filter=Q(

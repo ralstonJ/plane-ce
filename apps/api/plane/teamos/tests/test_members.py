@@ -124,7 +124,15 @@ class TestWhoIsLocked:
         client = APIClient()
         client.force_authenticate(user=member.member)
         response = client.get(f"/api/teamos/workspaces/{workspace.slug}/instance-admins/")
-        assert answer(response) == (200, {"user_ids": [str(membership.member_id)], "is_super_user": False})
+        assert answer(response) == (
+            200,
+            {
+                "user_ids": [str(membership.member_id)],
+                "is_super_user": False,
+                "super_admin_ids": [],
+                "is_super_admin": False,
+            },
+        )
 
     def test_someone_outside_the_workspace_is_refused(self, workspace, root):
         client = APIClient()

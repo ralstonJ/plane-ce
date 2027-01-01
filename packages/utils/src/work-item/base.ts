@@ -290,6 +290,7 @@ export const getComputedDisplayFilters = (
     calendar: {
       show_weekends: filters?.calendar?.show_weekends || false,
       layout: filters?.calendar?.layout || "month",
+      teamos_date: filters?.calendar?.teamos_date, // TEAMOS: the date the calendar shows the work items by
     },
     layout: filters?.layout || EIssueLayoutTypes.LIST,
     order_by: filters?.order_by || "sort_order",

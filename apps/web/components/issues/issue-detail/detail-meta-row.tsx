@@ -17,6 +17,7 @@ import { StateSelect } from "@/components/dropdowns/state/state-select";
 // hooks
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useProjectState } from "@/hooks/store/use-project-state";
+import { useTeamosStatusOnly } from "@/teamos/components/permissions/read-only"; // TEAMOS: a member who only reads changes the status
 import { useUserProfile } from "@/hooks/store/user";
 // local imports
 import type { TIssueOperations } from "./root";
@@ -46,6 +47,7 @@ export const IssueDetailMetaRow = observer(function IssueDetailMetaRow(props: Pr
   } = useIssueDetail();
   const { getStateById } = useProjectState();
   const { data: userProfile } = useUserProfile();
+  const teamosStatusOnly = useTeamosStatusOnly(projectId); // TEAMOS: a member who only reads changes the status
   // derived values
   const issue = getIssueById(issueId);
   if (!issue) return null;
@@ -63,7 +65,7 @@ export const IssueDetailMetaRow = observer(function IssueDetailMetaRow(props: Pr
             value={issue.state_id}
             onChange={(val) => issueOperations.update(workspaceSlug, projectId, issueId, { state_id: val })}
             projectId={projectId}
-            disabled={disabled}
+            disabled={disabled && !(teamosStatusOnly && !issue.archived_at)} // TEAMOS: a member who only reads changes the status
             variant="select-ghost-lg"
             tooltip
           />

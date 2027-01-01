@@ -16,11 +16,12 @@ member again. Once it is, they are back in the role they had (bring_back): at on
 reactivates the login (members.reactivate), else at the next sync.
 
 Plane adds members in several ways that send no signal (bulk_create, update()), so nothing here waits
-for one: sync() looks at the members as they are, before every read of the chart (Access.of) and in
-every pass of the scheduled jobs ("sync logins"). What it changes it writes to the audit trail as the
-System user.
+for one: sync() looks at the members as they are, before a read of the chart (Access.of, through
+sync_if_due: at most once a minute, and at once after a change that does send a signal) and in every pass
+of the scheduled jobs ("sync logins"). What it changes it writes to the audit trail as the System user.
 """
 
+from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
@@ -90,7 +91,7 @@ def check_email(workspace, rolemap, email, person_id=None, members=None, invitin
     """Invite first: a person's email is that of a member of the workspace or of an invitation, and no
     other person who has not left has it. Returns (the email as given, trimmed; the member with it, or None).
     inviting: the address is invited in the same save (invitations.check_new), so it need not be yet."""
-    email = (email or "").strip()
+    email = str(email or "").strip()
     if not email:
         raise invalid(
             "email", "Type the person's email: that of a member of the workspace, or of someone invited to it."
@@ -144,6 +145,41 @@ def sync(workspace, today):
     whose login is a member again (however it came back: reactivated, or invited again). Returns how
     many people it changed. Two cheap queries when there is nothing to do, as on almost every read."""
     return link_joined(workspace, today) + end_departed(workspace, today) + return_rejoined(workspace, today)
+
+
+SYNC_SECONDS = 60
+
+
+def synced_key(workspace_id):
+    return f"teamos-logins-synced:{workspace_id}"
+
+
+def sync_if_due(workspace, today):
+    """sync(), unless it ran for this workspace and day in the last minute (ADR 0050). True when it ran."""
+    key = synced_key(workspace.id)
+    if cache.get(key) == today.isoformat():
+        return False
+    # Written first: a member who changes while it runs takes the key away again (members_changed).
+    cache.set(key, today.isoformat(), SYNC_SECONDS)
+    try:
+        sync(workspace, today)
+    except Exception:
+        # It did not run to its end: the next read looks again, not a minute later.
+        cache.delete(key)
+        raise
+    return True
+
+
+def members_changed(workspace_id):
+    """The next read of the chart syncs again. Also once the change is committed, as a read may come before that."""
+    key = synced_key(workspace_id)
+    cache.delete(key)
+    transaction.on_commit(lambda: cache.delete(key))
+
+
+def on_member_change(sender, instance, **kwargs):
+    """post_save and post_delete of a WorkspaceMember or a Person (apps.py)."""
+    members_changed(instance.workspace_id)
 
 
 def link_joined(workspace, today):
@@ -207,51 +243,89 @@ def end_departed(workspace, today):
         end = max(today, person.start_date)
         if person.end_date is not None and person.end_date <= end:
             continue
-        now = timezone.now()
-        with transaction.atomic():
-            if person.end_date is not None:
-                # A leaving date still to come gives way to this one.
-                PersonHistory.objects.filter(
-                    person=person, kind=HistoryKind.LEAVE, effective_date=person.end_date, cancelled_at__isnull=True
-                ).update(cancelled_at=now)
-            Person.objects.filter(id=person.id).update(end_date=end, updated_at=now)
-            PersonHistory.objects.create(
-                workspace=workspace,
-                person=person,
-                kind=HistoryKind.LEAVE,
-                role=person.role,
-                reports_to_role_id=person.reports_to_role_id,
-                role_name=person.role.name,
-                department_name=person.role.department.name,
-                effective_date=end,
-                applied_at=now,
-            )
-            cancelled = PersonHistory.objects.filter(
-                person=person, kind=HistoryKind.MOVE, applied_at__isnull=True, cancelled_at__isnull=True
+        ended += take_out(
+            workspace,
+            None,
+            person,
+            end,
+            "person_left_workspace",
+            f"{person.full_name} left the org chart: their login is no longer a member of the workspace; "
+            f"end date set to {end.isoformat()}",
+        )
+    return ended
+
+
+def take_out(workspace, actor, person, end, action, summary):
+    """End one person on `end` (the first day they are out of the chart), as leaving does: a leaving date
+    still to come gives way, a planned role change is cancelled and a role they act in is let go, all
+    written to the audit trail. Returns 1, or 0 when another request changed them first."""
+    now = timezone.now()
+    with transaction.atomic():
+        # Two requests at once both find them: only the one that changes the row goes on.
+        if not Person.objects.filter(id=person.id, end_date=person.end_date).update(end_date=end, updated_at=now):
+            return 0
+        if person.end_date is not None:
+            PersonHistory.objects.filter(
+                person=person, kind=HistoryKind.LEAVE, effective_date=person.end_date, cancelled_at__isnull=True
             ).update(cancelled_at=now)
-            Role.objects.filter(acting_person=person).update(acting_person=None)
-            audit.record(
-                workspace,
-                None,
-                "chart",
-                "person_left_workspace",
-                "person",
-                person.id,
-                f"{person.full_name} left the org chart: their login is no longer a member of the workspace; "
-                f"end date set to {end.isoformat()}" + ("; the planned role change is cancelled" if cancelled else ""),
-                before={"end_date": person.end_date},
-                after={"end_date": end},
-            )
-        ended += 1
+        PersonHistory.objects.create(
+            workspace=workspace,
+            person=person,
+            kind=HistoryKind.LEAVE,
+            role=person.role,
+            reports_to_role_id=person.reports_to_role_id,
+            role_name=person.role.name,
+            department_name=person.role.department.name,
+            effective_date=end,
+            applied_at=now,
+        )
+        cancelled = PersonHistory.objects.filter(
+            person=person, kind=HistoryKind.MOVE, applied_at__isnull=True, cancelled_at__isnull=True
+        ).update(cancelled_at=now)
+        Role.objects.filter(acting_person=person).update(acting_person=None)
+        audit.record(
+            workspace,
+            actor,
+            "chart",
+            action,
+            "person",
+            person.id,
+            summary + ("; the planned role change is cancelled" if cancelled else ""),
+            before={"end_date": person.end_date},
+            after={"end_date": end},
+        )
+    return 1
+
+
+def end_uninvited(workspace, actor, email, today):
+    """Take out of the chart, from today, the people added for an invitation that was cancelled: those
+    with its email, no login, and not left. Someone who has not started yet ends on their start date."""
+    people = (
+        Person.objects.filter(workspace=workspace, user__isnull=True, email__iexact=email)
+        .filter(not_left(today))
+        .select_related("role__department")
+    )
+    ended = 0
+    for person in people:
+        end = max(today, person.start_date)
+        ended += take_out(
+            workspace,
+            actor,
+            person,
+            end,
+            "person_left_invitation_cancelled",
+            f"{person.full_name} left the org chart: the invitation to {email} was cancelled; "
+            f"end date set to {end.isoformat()}",
+        )
     return ended
 
 
 def return_rejoined(workspace, today):
     """Bring back (bring_back, as the System user) each person the System took out of the chart because their
     login left, whose login is an active member of the workspace again."""
-    members = WorkspaceMember.objects.filter(
-        workspace=workspace, is_active=True, member__is_active=True
-    ).values("member_id")
+    members = WorkspaceMember.objects.filter(workspace=workspace, is_active=True, member__is_active=True).values(
+        "member_id"
+    )
     system_leave = PersonHistory.objects.filter(
         person=OuterRef("pk"),
         kind=HistoryKind.LEAVE,

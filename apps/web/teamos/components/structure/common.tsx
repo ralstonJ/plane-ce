@@ -49,6 +49,7 @@ export const SOURCE_LABELS: Record<TTeamosPermissionSource, string> = {
   auto: "automatic",
   admin: "workspace admin",
   not_in_chart: "not in the chart",
+  plane_role: "admins only",
 };
 
 export const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;

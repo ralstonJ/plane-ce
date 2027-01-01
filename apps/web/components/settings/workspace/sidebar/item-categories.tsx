@@ -24,6 +24,7 @@ import { SettingsSidebarSectionHeading } from "@/components/settings/sidebar/sec
 import { useUserPermissions } from "@/hooks/store/user";
 // local imports
 import { WORKSPACE_SETTINGS_ICONS } from "./item-icon";
+import { useTeamosSettingsAccess } from "@/teamos/components/settings/access"; // TEAMOS: Members only, for other admins
 
 export const WorkspaceSettingsSidebarItemCategories = observer(function WorkspaceSettingsSidebarItemCategories() {
   // params
@@ -33,14 +34,22 @@ export const WorkspaceSettingsSidebarItemCategories = observer(function Workspac
   const { allowPermissions } = useUserPermissions();
   // translation
   const { t } = useTranslation();
+  const teamosSettings = useTeamosSettingsAccess(workspaceSlug); // TEAMOS: Members only, for other admins
 
   return (
     <div className="mt-1.5 flex flex-col divide-y divide-subtle px-3 pb-2">
       {WORKSPACE_SETTINGS_CATEGORIES.map((category) => {
         const categoryItems = GROUPED_WORKSPACE_SETTINGS[category];
-        const accessibleItems = categoryItems.filter((item) =>
-          allowPermissions(item.access, EUserPermissionsLevel.WORKSPACE, workspaceSlug)
+        // TEAMOS: begin (an admin who is not the super user sees Members only)
+        // const accessibleItems = categoryItems.filter((item) =>
+        //   allowPermissions(item.access, EUserPermissionsLevel.WORKSPACE, workspaceSlug)
+        // );
+        const accessibleItems = categoryItems.filter(
+          (item) =>
+            allowPermissions(item.access, EUserPermissionsLevel.WORKSPACE, workspaceSlug) &&
+            teamosSettings.shown(item.href)
         );
+        // TEAMOS: end
 
         if (accessibleItems.length === 0) return null;
 

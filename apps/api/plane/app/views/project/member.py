@@ -223,6 +223,10 @@ class ProjectMemberViewSet(BaseViewSet):
     @allow_permission([ROLE.ADMIN])
     def partial_update(self, request, slug, project_id, pk):
         project_member = ProjectMember.objects.get(pk=pk, workspace__slug=slug, project_id=project_id, is_active=True)
+        # TEAMOS: begin (the instance admin stays: switching the membership off removes them as Remove does)
+        if refusal := teamos_members.refuse_project_edit(project_member, request.data):
+            return refusal
+        # TEAMOS: end
 
         # Personal fields can only be changed by the member who owns them
         if project_member.member_id != request.user.id and any(f in request.data for f in PERSONAL_MEMBER_FIELDS):

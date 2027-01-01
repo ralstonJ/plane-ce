@@ -66,4 +66,8 @@ export const ISSUE_LAYOUTS: {
   key: EIssueLayoutTypes;
   i18n_title: string;
   i18n_label: string;
-}[] = Object.values(ISSUE_LAYOUT_MAP);
+  // TEAMOS: begin (only the calendar and the table are offered: on a list or board grouped by label or assignee,
+  // an edit can remove labels or assignees that are not loaded. apps/web/teamos/layouts.ts names the same two.)
+  // }[] = Object.values(ISSUE_LAYOUT_MAP);
+}[] = [ISSUE_LAYOUT_MAP[EIssueLayoutTypes.CALENDAR], ISSUE_LAYOUT_MAP[EIssueLayoutTypes.SPREADSHEET]];
+// TEAMOS: end

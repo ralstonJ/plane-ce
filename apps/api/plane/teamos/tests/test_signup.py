@@ -16,7 +16,13 @@ from rest_framework.test import APIClient
 from plane.db.models import User, Workspace, WorkspaceMember, WorkspaceMemberInvite
 from plane.license.models import Instance, InstanceAdmin, InstanceConfiguration
 from plane.teamos import jobs
-from plane.teamos.signup import INVITATION_EXPIRED, INVITATION_REQUIRED, NOT_A_MEMBER, NOT_A_MEMBER_ANY_MORE
+from plane.teamos.signup import (
+    INVITATION_EXPIRED,
+    INVITATION_LINK,
+    INVITATION_REQUIRED,
+    NOT_A_MEMBER,
+    NOT_A_MEMBER_ANY_MORE,
+)
 
 EMAIL_CHECK = "/auth/email-check/"
 MAGIC_GENERATE = "/auth/magic-generate/"
@@ -86,9 +92,16 @@ def check(email, client=None):
     return answer.status_code, answer.json()
 
 
-def refused(email, reason_code, expired=None):
+def sent_day(invitation):
+    moment = invitation.created_at.astimezone(ZoneInfo("UTC"))
+    return f"{moment.day} {moment:%B %Y}"
+
+
+def refused(email, reason_code, expired=None, sent=None):
     """What the email step answers when it refuses: Plane's "sign up disabled", with the reason."""
     sentences = {
+        INVITATION_LINK: f"{email} was invited on {sent}. Open the link in that invitation email to set up your "
+        "account. Can't find it? Ask an admin of the workspace to send it again.",
         INVITATION_EXPIRED: f"The invitation for {email} expired on {expired}. Invitations are valid for 7 days: "
         "ask an admin of the workspace to send it again.",
         INVITATION_REQUIRED: f"{email} has not been invited. New accounts are created by invitation only: ask an "
@@ -115,13 +128,22 @@ class TestInvitationOnly:
     def test_the_address_is_read_as_plane_reads_it(self, instance, workspace):
         assert check("  Stranger@TeamOS.invalid ") == refused(STRANGER, INVITATION_REQUIRED)
 
-    def test_an_invited_address_goes_on_to_sign_up(self, instance, workspace):
-        invite(workspace, STRANGER)
-        assert check(STRANGER) == (200, {"existing": False, "status": "MAGIC_CODE"})
+    def test_an_invited_address_is_sent_to_the_link_in_its_email(self, instance, workspace):
+        # Someone new sets up their account from the invitation link, which proves the address: no code
+        # (invite_links.py, ADR 0022).
+        invitation = invite(workspace, STRANGER)
+        assert check(STRANGER) == refused(STRANGER, INVITATION_LINK, sent=sent_day(invitation))
+
+    def test_no_code_is_mailed_to_an_invited_address_without_an_account(self, instance, workspace):
+        invitation = invite(workspace, STRANGER)
+        with patch(MAIL_CODE) as mail:
+            answer = APIClient().post(MAGIC_GENERATE, {"email": STRANGER}, format="json")
+        assert (answer.status_code, answer.json()) == refused(STRANGER, INVITATION_LINK, sent=sent_day(invitation))
+        mail.assert_not_called()
 
     def test_an_invitation_accepted_before_sign_up_still_counts(self, instance, workspace):
-        invite(workspace, STRANGER, accepted=True)
-        assert check(STRANGER) == (200, {"existing": False, "status": "MAGIC_CODE"})
+        invitation = invite(workspace, STRANGER, accepted=True)
+        assert check(STRANGER) == refused(STRANGER, INVITATION_LINK, sent=sent_day(invitation))
 
     def test_a_member_signs_in(self, instance, workspace):
         WorkspaceMember.objects.create(workspace=workspace, member=account("member@teamos.invalid"), role=15)
@@ -162,8 +184,8 @@ class TestInvitationOnly:
         assert check(STRANGER) == expected
 
     def test_an_invitation_on_its_last_day_still_counts(self, instance, workspace):
-        invite(workspace, STRANGER, days_ago=6)
-        assert check(STRANGER) == (200, {"existing": False, "status": "MAGIC_CODE"})
+        invitation = invite(workspace, STRANGER, days_ago=6)
+        assert check(STRANGER) == refused(STRANGER, INVITATION_LINK, sent=sent_day(invitation))
 
     def test_an_account_whose_invitation_expired_is_told_so(self, instance, workspace):
         account("alone@teamos.invalid")

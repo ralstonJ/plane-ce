@@ -6,6 +6,8 @@
 import datetime
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 from plane.db.models import Issue, IssueActivity, IssueAssignee, Project, WorkspaceMember
 from plane.teamos import hooks, notify, task_notices, task_rules
@@ -238,7 +240,13 @@ class TestJobs:
             )
         ]
         assert inbox_of(rules["hr"]) == [("overdue", "WRK-3 is overdue: Welcome pack", f"The deadline was {was}.")]
-        assert task_notices.due_notices(rules["ws"], today) == 0
+        # Everyone was told: the pass reads who, once for all the tasks, and asks nothing more about each person.
+        with CaptureQueriesContext(connection) as queries:
+            assert task_notices.due_notices(rules["ws"], today) == 0
+        asked = [q["sql"] for q in queries]
+        assert sum('FROM "teamos_notification"' in sql for sql in asked) == 1
+        assert sum('FROM "issue_assignees"' in sql for sql in asked) == 1
+        assert not any('FROM "teamos_notification_pref"' in sql for sql in asked)
 
     def test_a_new_manager(self, rules):
         ws, today = rules["ws"], rules["today"]

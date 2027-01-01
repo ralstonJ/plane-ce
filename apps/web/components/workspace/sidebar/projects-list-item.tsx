@@ -48,6 +48,7 @@ import { useAppTheme } from "@/hooks/store/use-app-theme";
 import { useCommandPalette } from "@/hooks/store/use-command-palette";
 import { useProject } from "@/hooks/store/use-project";
 import { useUserPermissions } from "@/hooks/store/user";
+import { useTeamosReadsOnly } from "@/teamos/components/permissions/read-only"; // TEAMOS: a member who only reads
 import { useProjectNavigationPreferences } from "@/hooks/use-navigation-preferences";
 import { usePlatformOS } from "@/hooks/use-platform-os";
 // local imports
@@ -139,6 +140,7 @@ export const SidebarProjectsListItem = observer(function SidebarProjectsListItem
     workspaceSlug.toString(),
     project?.id
   );
+  const teamosReadsOnly = useTeamosReadsOnly(workspaceSlug.toString()); // TEAMOS: a member who only reads
   const isAuthorized = allowPermissions(
     [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
     EUserPermissionsLevel.PROJECT,
@@ -283,7 +285,11 @@ export const SidebarProjectsListItem = observer(function SidebarProjectsListItem
 
   const handleItemClick = () => {
     if (projectPreferences.navigationMode === "ACCORDION") {
-      setIsProjectListOpen(!isProjectListOpen);
+      // TEAMOS: begin (a click on a project opens its work items; the arrow beside it opens and closes its menu)
+      // setIsProjectListOpen(!isProjectListOpen);
+      setIsProjectListOpen(true);
+      router.push(getTabUrl(workspaceSlug.toString(), project.id, DEFAULT_TAB_KEY));
+      // TEAMOS: end
     } else {
       router.push(defaultTabUrl);
     }
@@ -408,13 +414,17 @@ export const SidebarProjectsListItem = observer(function SidebarProjectsListItem
                           }}
                         />
                       )}
-                      <MenuItem
-                        icon={<Icon icon={SettingsOutline} />}
-                        label={t("settings")}
-                        onClick={() => {
-                          router.push(`/${workspaceSlug}/settings/projects/${project?.id}`);
-                        }}
-                      />
+                      {/* TEAMOS: begin (a member who only reads opens no project settings) */}
+                      {!teamosReadsOnly && (
+                        <MenuItem
+                          icon={<Icon icon={SettingsOutline} />}
+                          label={t("settings")}
+                          onClick={() => {
+                            router.push(`/${workspaceSlug}/settings/projects/${project?.id}`);
+                          }}
+                        />
+                      )}
+                      {/* TEAMOS: end */}
                       {/* leave project */}
                       {!isAuthorized && (
                         <MenuItem

@@ -1,14 +1,18 @@
 # Copyright (c) 2026-present Axxion and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Who may set up God mode on a new installation: the address in TEAMOS_ADMIN_EMAIL (plane.env), when it is set.
+"""Who may set up God mode on a new installation: the address in TEAMOS_ADMIN_EMAIL (plane.env), when it is set
+(ADR 0018, ADR 0023).
+
+With TEAMOS_ADMIN_EMAIL and TEAMOS_ADMIN_PASSWORD set, the api makes the super admin at start (super_admin.py), and
+God mode counts as set up: its setup form is never used. This module guards the form only when the super admin
+could not be made (the password missing, say).
 
 Plane makes whoever first sends God mode's setup form (/god-mode/) the instance admin. On a server others can reach,
 anyone who opens it before the owner does takes the installation. With TEAMOS_ADMIN_EMAIL set, a marked line in
 Plane's setup view (InstanceAdminSignUpEndpoint) sends any other address back to the form, which says "Invalid
 address. Please contact your admin." (apps/admin/teamos/setup-refusal.ts). Left empty, Plane's own way stays. Once
-an instance admin exists, Plane refuses the form anyway, so the setting no longer matters, and changing it changes
-nothing.
+an instance admin exists, Plane refuses the form anyway, so the setting no longer matters there.
 
 The redirect carries only a code (teamos_refusal); the form has the words, so a link cannot put text of its own on
 God mode's page. Neither the setting's name nor its address is shown there. A setting that is not an address lets

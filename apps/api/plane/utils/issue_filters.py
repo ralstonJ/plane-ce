@@ -460,4 +460,10 @@ def issue_filters(query_params, method, prefix=""):
         if key in query_params:
             func = value
             func(query_params, issue_filter, method, prefix)
+    # TEAMOS: begin (the calendar's days by any date: teamos_day_<date>)
+    if method == "GET":
+        from plane.teamos.calendar_days import day_filters
+
+        issue_filter.update(day_filters(query_params, prefix))
+    # TEAMOS: end
     return issue_filter

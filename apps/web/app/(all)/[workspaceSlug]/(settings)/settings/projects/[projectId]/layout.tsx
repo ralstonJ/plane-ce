@@ -15,11 +15,14 @@ import { ProjectAuthWrapper } from "@/layouts/auth-layout/project-wrapper";
 // types
 import type { Route } from "./+types/layout";
 import { ProjectSettingsSidebarRoot } from "@/components/settings/project/sidebar";
+import { useTeamosProjectSettingsRefusal } from "@/teamos/components/permissions/project-settings"; // TEAMOS: a member who only reads
 
 function ProjectDetailSettingsLayout({ params }: Route.ComponentProps) {
   const { workspaceSlug, projectId } = params;
   // router
   const pathname = usePathname();
+  const teamosRefusal = useTeamosProjectSettingsRefusal(workspaceSlug); // TEAMOS: a member who only reads opens no project settings
+  if (teamosRefusal) return teamosRefusal; // TEAMOS: a member who only reads opens no project settings
 
   return (
     <>

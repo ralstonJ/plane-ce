@@ -20,6 +20,7 @@ import { useCommandPalette } from "@/hooks/store/use-command-palette";
 import { useProject } from "@/hooks/store/use-project";
 import { useUserPermissions } from "@/hooks/store/user";
 import useLocalStorage from "@/hooks/use-local-storage";
+import { TEAMOS_WRITES } from "@/teamos/components/permissions/refuses"; // TEAMOS: a member who only reads
 
 export const SidebarQuickActions = observer(function SidebarQuickActions() {
   const { t } = useTranslation();
@@ -40,7 +41,7 @@ export const SidebarQuickActions = observer(function SidebarQuickActions() {
   const { storedValue, setValue } = useLocalStorage<Record<string, Partial<TIssue>>>("draftedIssue", {});
   // derived values
   const canCreateIssue = allowPermissions(
-    [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
+    [EUserPermissions.ADMIN, EUserPermissions.MEMBER, TEAMOS_WRITES], // TEAMOS: a member who only reads adds no project or work item
     EUserPermissionsLevel.WORKSPACE
   );
   const disabled = joinedProjectIds.length === 0 || !canCreateIssue;

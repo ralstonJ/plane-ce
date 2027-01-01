@@ -115,13 +115,7 @@ function AdminPage() {
     <>
       <PageHead title="Admin" />
       <div className="flex size-full flex-col gap-6 overflow-y-auto p-6">
-        <div className="flex flex-col gap-2">
-          <h1 className="text-h4-semibold text-primary">Admin</h1>
-          <p className="max-w-2xl text-body-sm-regular text-secondary">
-            Where the company&apos;s set-up is kept: the Tasks project and the scheduled rules, the task types, the
-            intake templates, the settings, and the audit log of every change.
-          </p>
-        </div>
+        <h1 className="text-h4-semibold text-primary">Admin</h1>
         {!access && <AccessReading error={error} />}
         {access && !allowed && <NotAllowed />}
         {access && allowed && <AdminTabs slug={slug} tab={tab} />}

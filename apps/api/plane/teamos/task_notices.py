@@ -25,7 +25,7 @@ from datetime import timedelta
 
 from . import notify
 from .hooks import on_activity
-from .models import ManagerSnapshot, Task
+from .models import ManagerSnapshot, Notification, Task
 from .rolemap import RoleMap
 from .task_rules import Rules, open_tasks, rule_job
 
@@ -133,25 +133,32 @@ def due_notices(workspace, today):
         return 0
     tomorrow = today + timedelta(days=1)
     n = 0
-    for task in open_tasks(rules).filter(issue__target_date__lte=tomorrow).select_related("issue", "issue__project"):
-        issue, owner = task.issue, rules.owner_of(task.issue)
+    tasks = list(open_tasks(rules).filter(issue__target_date__lte=tomorrow).select_related("issue", "issue__project"))
+    # This runs every five minutes: who owns the tasks, and who was told already, are read once for all of them.
+    ids = [task.issue_id for task in tasks]
+    owners = rules.owners_of(ids)
+    told = set(
+        Notification.objects.filter(
+            workspace=workspace, issue__in=ids, kind__in=("due_tomorrow", "overdue")
+        ).values_list("user_id", "dedupe_key")
+    )
+    for task in tasks:
+        issue, owner = task.issue, owners.get(task.issue_id)
         deadline = issue.target_date.isoformat()
         if issue.target_date == tomorrow:
-            n += rules.tell(
-                owner,
-                "due_tomorrow",
-                f"{rules.key(issue)} is due tomorrow: {issue.name}",
-                None,
-                issue,
-                dedupe=f"due:{issue.id}:{deadline}",
-            )
+            dedupe = f"due:{issue.id}:{deadline}"
+            if (owner, dedupe) not in told:
+                title = f"{rules.key(issue)} is due tomorrow: {issue.name}"
+                n += rules.tell(owner, "due_tomorrow", title, None, issue, dedupe=dedupe)
             continue
         if issue.target_date >= today:
             continue
         title, body = f"{rules.key(issue)} is overdue: {issue.name}", f"The deadline was {deadline}."
-        n += rules.tell(owner, "overdue", title, body, issue, dedupe=f"overdue:{issue.id}:{deadline}")
+        dedupe = f"overdue:{issue.id}:{deadline}"
+        if (owner, dedupe) not in told:
+            n += rules.tell(owner, "overdue", title, body, issue, dedupe=dedupe)
         lead = rules.rolemap.department_lead(task.department_id) if task.department_id else None
-        if lead and lead.get("user_id") and lead["user_id"] != owner:
+        if lead and lead.get("user_id") and lead["user_id"] != owner and (lead["user_id"], dedupe) not in told:
             whose = rules.name_of(owner) if owner else "nobody (the department queue)"
             n += rules.tell(
                 lead["user_id"],
@@ -159,7 +166,7 @@ def due_notices(workspace, today):
                 title,
                 f"{body} Owner: {whose}.",
                 issue,
-                dedupe=f"overdue:{issue.id}:{deadline}",
+                dedupe=dedupe,
             )
     return n
 

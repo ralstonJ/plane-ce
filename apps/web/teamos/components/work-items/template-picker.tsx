@@ -17,6 +17,9 @@
  * template's rules (its required fields, its assignee rule) are said under the picker and checked by the server
  * (apps/api/plane/teamos/create_rules.py). In a draft's form the picker is there too: "Add to project" sends the
  * values; saving the draft does not keep them.
+ *
+ * Under them is "Company goal", which every project's form has, with or without templates: one of the company's
+ * open goals (the KPIs page keeps them), sent as "teamos.goal_id". The work item's page changes it afterwards.
  */
 
 import { useEffect, useRef } from "react";
@@ -29,6 +32,7 @@ import { InputField } from "@makeplane/propel/components/input-field";
 import { SelectField } from "@makeplane/propel/components/select-field";
 import type { EditorRefApi } from "@plane/editor";
 import type { TIssue } from "@plane/types";
+import { goalsKey, kpisService } from "@/teamos/services/kpis.service";
 import { TeamosTemplatesService } from "@/teamos/services/templates.service";
 import type { TTeamosCreateFields, TTeamosTemplate } from "@/teamos/types";
 import { inputType } from "@/teamos/components/field-input";
@@ -124,7 +128,7 @@ export function TeamosTemplatePicker({
   const apply = (next: TTeamosTemplate | null, picked: boolean) => {
     const current = getValues();
     const how = { shouldDirty: picked };
-    setValue("teamos", { template_id: next?.id ?? null, values: {} }, how);
+    setValue("teamos", { template_id: next?.id ?? null, values: {}, goal_id: current.teamos?.goal_id ?? null }, how);
     lastPick.current = next?.id ?? null;
     if (next) fillFromTemplate(next, picked, current, setValue, editorRef, autoTitle);
   };
@@ -139,11 +143,14 @@ export function TeamosTemplatePicker({
     // oxlint-disable-next-line eslint-plugin-react-hooks/exhaustive-deps
   }, [data, chosen === undefined, stale]);
 
-  if (!data || templates.length === 0) return null;
   const values = chosen?.values ?? {};
+  const setGoal = (goalId: string | null) =>
+    setValue("teamos", { template_id: chosen?.template_id ?? null, values, goal_id: goalId }, { shouldDirty: true });
+  const goal = <CompanyGoal value={chosen?.goal_id ?? null} onChange={setGoal} />;
+  if (!data || templates.length === 0) return <div className="mb-3">{goal}</div>;
   const setField = (key: string, value: string) => {
     const next = { ...values, [key]: value };
-    setValue("teamos", { template_id: chosen?.template_id ?? null, values: next }, { shouldDirty: true });
+    setValue("teamos", { ...chosen, template_id: chosen?.template_id ?? null, values: next }, { shouldDirty: true });
     if (template?.title && getValues("name") === autoTitle.current) {
       autoTitle.current = titleFor(template, next).slice(0, 255);
       setValue("name", autoTitle.current, { shouldDirty: true });
@@ -169,6 +176,29 @@ export function TeamosTemplatePicker({
       </div>
       {rules && <p className="text-caption-md-regular text-tertiary">{rules}</p>}
       {template && <TemplateFields template={template} values={values} setField={setField} />}
+      {goal}
+    </div>
+  );
+}
+
+const NO_GOAL = "none";
+
+/** "Company goal" of a new work item: none, or one of the company's open goals. */
+function CompanyGoal({ value, onChange }: { value: string | null; onChange: (goalId: string | null) => void }) {
+  const { workspaceSlug } = useParams();
+  const slug = workspaceSlug?.toString() ?? "";
+  const { data } = useSWR(slug ? goalsKey(slug) : null, () => kpisService.goals(slug));
+  const open = (data?.goals ?? []).filter((goal) => goal.status === "open");
+  return (
+    <div className="max-w-sm" data-teamos="company-goal">
+      <SelectField<string>
+        label="Company goal"
+        size="md"
+        value={value ?? NO_GOAL}
+        hint={data && open.length === 0 ? "The company has no open goal yet. The KPIs page adds them." : undefined}
+        onValueChange={(next) => onChange(next && next !== NO_GOAL ? next : null)}
+        options={[{ value: NO_GOAL, label: "None" }, ...open.map((goal) => ({ value: goal.id, label: goal.name }))]}
+      />
     </div>
   );
 }

@@ -134,6 +134,8 @@ MIDDLEWARE = [
     "plane.middleware.request_body_size.RequestBodySizeLimitMiddleware",
     "plane.middleware.logger.APITokenLogMiddleware",
     "plane.middleware.logger.RequestLoggerMiddleware",
+    "plane.teamos.settings_guard.SettingsGuard",  # TEAMOS: workspace settings but Members are the super user's
+    "plane.teamos.two_factor.SecondStep",  # TEAMOS: a sign-in that waits for its code goes to the page that asks it
 ]
 
 # Rest Framework settings
@@ -323,7 +325,10 @@ TIME_ZONE = "UTC"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # Email settings
-EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+# TEAMOS: begin (sends with SMTP or Microsoft Graph, as God mode › Email chooses)
+# EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+EMAIL_BACKEND = "plane.teamos.mail.EmailBackend"
+# TEAMOS: end
 
 # Storage Settings
 # Use Minio settings

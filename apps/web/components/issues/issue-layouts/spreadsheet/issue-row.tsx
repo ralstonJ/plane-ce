@@ -30,6 +30,7 @@ import { useProject } from "@/hooks/store/use-project";
 import useIssuePeekOverviewRedirection from "@/hooks/use-issue-peek-overview-redirection";
 import type { TSelectionHelper } from "@/hooks/use-multiple-select";
 import { usePlatformOS } from "@/hooks/use-platform-os";
+import { TeamosFieldCells } from "@/teamos/components/work-items/table-columns"; // TEAMOS: the template fields as columns
 // local components
 import type { TRenderQuickActions } from "../list/list-view-types";
 import { isIssueNew } from "../utils";
@@ -382,6 +383,9 @@ const IssueRowDetails = observer(function IssueRowDetails(props: IssueRowDetails
           isEstimateEnabled={isEstimateEnabled}
         />
       ))}
+      {/* TEAMOS: begin (the template fields as columns) */}
+      <TeamosFieldCells issueId={issueDetail.id} />
+      {/* TEAMOS: end */}
       {/* Config column cell, pinned to the right edge: holds the row's quick actions */}
       <td className="right-0 z-10 w-12 min-w-12 border-b-[0.5px] border-l-[0.5px] border-subtle bg-surface-1 shadow-direction-left md:sticky">
         <div className="flex items-center justify-center">
@@ -391,6 +395,7 @@ const IssueRowDetails = observer(function IssueRowDetails(props: IssueRowDetails
               "opacity-0 transition-opacity group-hover/spreadsheet-row:opacity-100 focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100",
               { "opacity-100": isMenuActive }
             )}
+            role="presentation" // TEAMOS: it only stops the click reaching the row (the lint check asks for a role)
             onClick={(e) => e.stopPropagation()}
           >
             {quickActions({

@@ -155,6 +155,7 @@ export type TProjectIssuesSearchParams = {
   issue_id?: string;
   workspace_search: boolean;
   target_date?: string;
+  teamos_day_none?: string; // TEAMOS: the work items without the date the calendar shows
   epic?: boolean;
 };
 

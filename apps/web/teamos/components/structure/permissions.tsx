@@ -129,11 +129,10 @@ export const StructurePermissions = observer(function StructurePermissions({
           Permissions
         </h2>
         <p className="max-w-3xl text-body-sm-regular text-secondary">
-          Each {words.level}, and each role under it. A role takes its {words.level}&apos;s setting unless it sets its
-          own. Automatic means the role map decides: whoever leads others may assign and reassign in their own
-          department and sees it and the departments below; the top of the chart sees and assigns everywhere; everybody
-          may create tickets and projects; editing the org chart is never automatic. Workspace admins may always do
-          everything.
+          A role takes its {words.level}&apos;s setting unless it sets its own. Automatic means the role map decides:
+          whoever leads others may assign and reassign in their own department and sees it and the departments below;
+          the top of the chart sees and assigns everywhere; everybody may create tickets and projects; editing the org
+          chart is never automatic. Workspace admins may always do everything.
         </p>
       </div>
       <StructureTable

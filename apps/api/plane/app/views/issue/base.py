@@ -76,6 +76,7 @@ from plane.utils.paginator import GroupedOffsetPaginator, SubGroupedOffsetPagina
 from plane.utils.timezone_converter import user_timezone_converter
 
 from plane.teamos import work_items as teamos_work_items  # TEAMOS: a work item's template fields
+from plane.teamos import work_item_filters as teamos_work_item_filters  # TEAMOS: the filter a person starts with
 
 from .. import BaseAPIView, BaseViewSet
 
@@ -777,6 +778,7 @@ class ProjectUserDisplayPropertyEndpoint(BaseAPIView):
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
     def get(self, request, slug, project_id):
         issue_property, _ = ProjectUserProperty.objects.get_or_create(user=request.user, project_id=project_id)
+        teamos_work_item_filters.start(request.user, issue_property)  # TEAMOS: their own work items first, once
         serializer = ProjectUserPropertySerializer(issue_property)
         return Response(serializer.data, status=status.HTTP_200_OK)
 

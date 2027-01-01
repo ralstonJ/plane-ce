@@ -181,10 +181,7 @@ function RulesSection({ rules, ready, running, run, onRun }: TRulesSectionProps)
         <h2 id="admin-rules" className="text-body-md-medium text-primary">
           Scheduled rules
         </h2>
-        <p className="text-body-sm-regular text-secondary">
-          Every five minutes TeamOS runs these by itself. &quot;Run the rules now&quot; runs them at once instead of
-          waiting.
-        </p>
+        <p className="text-body-sm-regular text-secondary">Every five minutes TeamOS runs these by itself.</p>
       </div>
       <ul className="list-disc pl-5 text-body-sm-regular text-secondary">
         {rules.map((name) => (
@@ -258,7 +255,12 @@ export function AdminSetup({ workspaceSlug }: { workspaceSlug: string }) {
     if (!choice) return;
     tasksService.pickProject(workspaceSlug, choice).then(
       (answer) => {
-        setToast({ type: "success", title: "Picked the Tasks project", message: answer.done || undefined });
+        const done = answer.done.join("; ");
+        setToast({
+          type: "success",
+          title: "Picked the Tasks project",
+          message: done ? `${done.charAt(0).toUpperCase()}${done.slice(1)}.` : undefined,
+        });
         return setup.mutate();
       },
       (failure) => setToast({ type: "error", title: "Not picked", message: toTeamosError(failure).message })

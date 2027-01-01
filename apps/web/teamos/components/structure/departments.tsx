@@ -44,14 +44,9 @@ export const StructureDepartments = observer(function StructureDepartments({
   return (
     <section aria-labelledby="structure-departments" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-col gap-1">
-          <h2 id="structure-departments" className="text-body-md-medium text-primary">
-            Departments
-          </h2>
-          <p className="text-body-sm-regular text-secondary">
-            A department sits under the department of the role its lead role reports to.
-          </p>
-        </div>
+        <h2 id="structure-departments" className="text-body-md-medium text-primary">
+          Departments
+        </h2>
         {canEdit && (
           <Button
             variant="primary"

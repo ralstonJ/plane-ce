@@ -36,6 +36,8 @@ export type Company = {
   levels: object[];
   departments: object[];
   roles: object[];
+  /** The workspace's own settings (teamos_setting), such as level_term. */
+  settings?: Record<string, unknown>;
   people: CompanyPerson[];
 };
 
@@ -98,7 +100,12 @@ export const test = base.extend<
       const { slug, sessions } = setUp({
         slug: `e2e-${company.id}-${run}`,
         name: `${company.name} (e2e ${run})`,
-        company: { levels: company.levels, departments: company.departments, roles: company.roles },
+        company: {
+          levels: company.levels,
+          departments: company.departments,
+          roles: company.roles,
+          settings: company.settings ?? {},
+        },
         people: people.map(({ expect: _expect, ...person }) => person),
       });
       sessionsByWorker.set(slug, sessions);
@@ -142,3 +149,17 @@ export const test = base.extend<
 const sessionsByWorker = new Map<string, Sessions>();
 
 export { expect } from "@playwright/test";
+
+/** Opens one of the company's pages (KPIs, People, Org structure) from the nine-dot menu on Plane's top bar. */
+export async function openCompanyPage(page: Page, name: string) {
+  await page.getByRole("button", { name: "Company pages" }).click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+}
+
+/** Whether the nine-dot menu marks a page as the one the person is on. Closes the menu again. */
+export async function isCurrentCompanyPage(page: Page, name: string) {
+  await page.getByRole("button", { name: "Company pages" }).click();
+  const current = await page.getByRole("menuitem", { name, exact: true }).getAttribute("aria-current");
+  await page.keyboard.press("Escape");
+  return current === "page";
+}

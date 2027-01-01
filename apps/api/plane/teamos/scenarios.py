@@ -19,7 +19,9 @@ from django.contrib.auth.hashers import make_password
 from django.db import transaction
 from django.utils import timezone
 
-from .models import Department, Level, Person, Role
+from . import workspace_settings
+from .errors import TeamosError
+from .models import Department, Level, Person, Role, Setting
 from .permissions import workspace_today
 from .plane import (
     ROLE,
@@ -169,6 +171,12 @@ def setup(document):
     Profile.objects.filter(user__in=users.values()).update(last_workspace_id=workspace.id)
 
     roles = _chart(workspace, document.get("company", {}))
+    # The company's own settings, such as level_term: each checked as the settings page checks it.
+    for key, value in (document.get("company", {}).get("settings") or {}).items():
+        try:
+            Setting.objects.create(workspace=workspace, key=key, value=workspace_settings.clean(key, value))
+        except TeamosError as error:
+            raise ScenarioError(f"The company's settings: {error}") from None
     today = workspace_today(workspace)
     for person in people:
         if person.get("role"):

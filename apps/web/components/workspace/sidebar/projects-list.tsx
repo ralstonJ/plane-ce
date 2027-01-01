@@ -33,6 +33,7 @@ import { useProjectNavigationPreferences } from "@/hooks/use-navigation-preferen
 import type { TProject } from "@plane/types";
 // local imports
 import { SidebarProjectsListItem } from "./projects-list-item";
+import { TEAMOS_WRITES } from "@/teamos/components/permissions/refuses"; // TEAMOS: a member who only reads
 
 export const SidebarProjectsList = observer(function SidebarProjectsList() {
   // states
@@ -54,7 +55,7 @@ export const SidebarProjectsList = observer(function SidebarProjectsList() {
 
   // auth
   const isAuthorizedUser = allowPermissions(
-    [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
+    [EUserPermissions.ADMIN, EUserPermissions.MEMBER, TEAMOS_WRITES], // TEAMOS: a member who only reads adds no project or work item
     EUserPermissionsLevel.WORKSPACE
   );
 

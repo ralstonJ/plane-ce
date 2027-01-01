@@ -4,12 +4,12 @@
 from django.urls import Resolver404, resolve
 from rest_framework import status
 from rest_framework.exceptions import NotFound
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from plane.app.views.base import BaseAPIView
 
-from . import audit, invitations, members, work_items, workspace_settings
+from . import audit, invitations, invite_links, members, super_admin, work_items, workspace_settings
 from .errors import TeamosError, error_response
 from .permissions import IsWorkspaceMember
 
@@ -92,10 +92,45 @@ class InvitationResend(InvitationsEndpoint):
         return Response(invitations.resend(self.access.workspace, request, invitation_id), status=status.HTTP_200_OK)
 
 
+class InviteLinkView(TeamosView):
+    """The page of the link in an invitation email, /invite/<token> (invite_links.py, ADR 0022): open to
+    anyone, as the token is the proof. The page sends the token as "token" in a JSON body, never in the API's
+    address, so no access log or request log writes it."""
+
+    permission_classes = [AllowAny]
+
+    def token(self, request):
+        return request.data.get("token") if isinstance(request.data, dict) else None
+
+
+class InviteLinkDetail(InviteLinkView):
+    """POST /api/teamos/invite/ {token}: the invitation, and what its holder does next. It only reads."""
+
+    def post(self, request):
+        return Response(invite_links.details(request, self.token(request)), status=status.HTTP_200_OK)
+
+
+class InviteLinkSetUp(InviteLinkView):
+    """POST /api/teamos/invite/set-up/ {token, first_name, last_name, password}: the invited address's
+    account, signed in and a member of the workspace, with no emailed code."""
+
+    def post(self, request):
+        return Response(invite_links.set_up(request, self.token(request), request.data), status=status.HTTP_200_OK)
+
+
+class InviteLinkJoin(InviteLinkView):
+    """POST /api/teamos/invite/join/ {token}: the signed-in person, whose address the invitation is for,
+    joins the workspace."""
+
+    def post(self, request):
+        return Response(invite_links.join(request, self.token(request)), status=status.HTTP_200_OK)
+
+
 class InstanceAdminsEndpoint(WorkspaceEndpoint):
     """GET /api/teamos/workspaces/<slug>/instance-admins/: {"user_ids"} of the members who are instance
     admins, whose role, removal and leaving Plane's Members settings lock (members.py), and "is_super_user": whether
-    the signed-in user is one."""
+    the signed-in user is one; "super_admin_ids", which of them is the super admin, and "is_super_admin", whether the
+    signed-in user is (super_admin.py)."""
 
     def get(self, request, slug):
         return Response(
@@ -103,6 +138,9 @@ class InstanceAdminsEndpoint(WorkspaceEndpoint):
                 "user_ids": members.instance_admins_of(self.access.workspace),
                 # Whether the signed-in user is the super user, who alone invites, promotes and changes admins.
                 "is_super_user": self.access.edits_chart,
+                # The super admin (ADR 0023): shown as "Super admin"; only they invite a super user.
+                "super_admin_ids": super_admin.super_admin_ids(),
+                "is_super_admin": super_admin.is_super_admin(request.user.id),
             },
             status=status.HTTP_200_OK,
         )
@@ -153,10 +191,9 @@ class WorkItemFieldsEndpoint(WorkspaceEndpoint):
     def get(self, request, slug, project_id, issue_id):
         project = work_items.project_of(self.access, project_id)
         work_items.require_read(self.access, project)
-        return Response(
-            {"fields": work_items.listing(work_items.work_item_of(self.access, project, issue_id))},
-            status=status.HTTP_200_OK,
-        )
+        issue = work_items.work_item_of(self.access, project, issue_id)
+        work_items.require_read(self.access, project, issue)
+        return Response({"fields": work_items.listing(issue)}, status=status.HTTP_200_OK)
 
     def patch(self, request, slug, project_id, issue_id):
         project = work_items.project_of(self.access, project_id)

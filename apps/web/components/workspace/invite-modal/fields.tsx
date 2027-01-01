@@ -18,6 +18,7 @@ import { cn } from "@plane/utils";
 // hooks
 import { useUserPermissions } from "@/hooks/store/user";
 import type { InvitationFormValues } from "@/hooks/use-workspace-invitation";
+import { TeamosInviteNameFields } from "@/teamos/components/invitations/invite-names"; // TEAMOS: a name for each address
 
 type TRoleOption = { key: number; label: string };
 
@@ -89,6 +90,14 @@ export const InvitationFields = observer(function InvitationFields(props: TInvit
                       {errors.emails?.[index]?.email?.message}
                     </span>
                   )}
+                  {/* TEAMOS: begin (the name of whom it invites, which the account takes: ADR 0022; a super user: ADR 0023) */}
+                  <TeamosInviteNameFields
+                    index={index}
+                    control={control}
+                    errors={errors}
+                    workspaceSlug={workspaceSlug}
+                  />
+                  {/* TEAMOS: end */}
                 </>
               )}
             />

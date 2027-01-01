@@ -1,6 +1,6 @@
 # 0009. Only the instance admin edits the org chart
 
-- Status: Accepted
+- Status: Accepted; workspace admins place people (role, reporting role, manager) since [0020](0020-workspace-admins-place-people.md)
 - Date: 2026-12-13
 
 ## Context

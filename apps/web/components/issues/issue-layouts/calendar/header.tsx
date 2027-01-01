@@ -20,6 +20,7 @@ import type { ICycleIssuesFilter } from "@/store/issue/cycle";
 import type { IModuleIssuesFilter } from "@/store/issue/module";
 import type { IProjectIssuesFilter } from "@/store/issue/project";
 import type { IProjectViewIssuesFilter } from "@/store/issue/project-views";
+import { TeamosCalendarDatePicker } from "@/teamos/components/work-items/calendar-dates"; // TEAMOS: any date
 import { CalendarMonthsDropdown, CalendarOptionsDropdown } from "./dropdowns";
 
 interface ICalendarHeader {
@@ -103,7 +104,10 @@ export const CalendarHeader = observer(function CalendarHeader(props: ICalendarH
   };
 
   return (
-    <Row className="mb-4 flex items-center justify-between gap-2">
+    // TEAMOS: begin (on a phone the buttons, now one more, go under the title rather than squeeze it)
+    // <Row className="mb-4 flex items-center justify-between gap-2">
+    <Row className="mb-4 flex flex-wrap items-center justify-between gap-2">
+      {/* TEAMOS: end */}
       <div className="flex items-center gap-1.5">
         <IconButton
           variant="ghost"
@@ -122,6 +126,7 @@ export const CalendarHeader = observer(function CalendarHeader(props: ICalendarH
         <CalendarMonthsDropdown issuesFilterStore={issuesFilterStore} />
       </div>
       <div className="flex items-center gap-1.5">
+        <TeamosCalendarDatePicker /> {/* TEAMOS: which date the calendar shows the work items by */}
         <Button variant="secondary" size="md" stretch="auto" label={t("common.today")} onClick={handleToday} />
         <CalendarOptionsDropdown issuesFilterStore={issuesFilterStore} updateFilters={updateFilters} />
       </div>

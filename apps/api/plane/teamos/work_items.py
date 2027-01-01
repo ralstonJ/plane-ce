@@ -6,13 +6,15 @@
 Plane's "Create new work item" form shows the project's templates (work_item_templates.py) and the fields
 of the one picked, and sends their values with Plane's own create request, as
 
-    "teamos": {"template_id": "<a template of the project>", "values": {"<field key>": <value>, ...}}
+    "teamos": {"template_id": "<a template of the project>", "values": {"<field key>": <value>, ...},
+               "goal_id": "<an open company goal, or null>"}
 
 Plane's work item create view (app/views/issue/base.py) calls check_create() in marked lines before it
 saves, and store() after: a value that does not fit its field is refused with the reason and nothing is
 created; otherwise every field of the template gets a teamos_field_value row (an empty one for a field left
 blank), so the work item keeps its fields, in the template's order, even if the template changes later.
-With no template_id (a quick add, Plane's API) the project's default template applies.
+With no template_id (a quick add, Plane's API) the project's default template applies. goal_id links the new
+work item to a company goal (goals.py), as its Company goal field does afterwards; none is needed.
 
 Afterwards the fields show under "Fields" in the work item's properties, and whoever may edit the work item
 in Plane changes them there (views.WorkItemFieldsEndpoint), each change written to the audit trail (area "tickets").
@@ -27,7 +29,7 @@ from rest_framework.response import Response
 
 from . import create_rules, field_values
 from .errors import TeamosError
-from .models import FieldValue, WorkItemTemplate, WorkItemTemplateField
+from .models import FieldValue, GoalStatus, GoalWorkItem, KpiGoal, WorkItemTemplate, WorkItemTemplateField
 from .plane import ROLE, Issue, Project, ProjectMember
 
 INVALID = "TEMPLATE_FIELD_INVALID"
@@ -63,6 +65,8 @@ class Fields:
     def __init__(self, template, rows):
         self.template = template
         self.rows = rows  # [(field, {column: value})] in the template's order
+        self.goal = None  # the company goal the new work item is linked to
+        self.access = None  # whoever creates it, for the audit trail
 
 
 def refusal(message, status_code=status.HTTP_400_BAD_REQUEST, code=INVALID):
@@ -106,9 +110,29 @@ def check_create(request, project, api=False):
             return refusal(f'"{raw_id}" is not a template id.'), None
     template = template_for(project, template_id)
     if template_id and template is None:
-        named = WorkItemTemplate.objects.filter(id=template_id).values_list("name", flat=True).first()
+        named = (
+            WorkItemTemplate.objects.filter(project__workspace=project.workspace, id=template_id)
+            .values_list("name", flat=True)
+            .first()
+        )
         return refusal(GONE.format(name=named or "you chose", project=project.name)), None
-    return check_fields(access, project, template, values, create_rules.effective_assignees(project, request.data, api))
+    goal = None
+    if raw_goal := given.get("goal_id"):
+        try:
+            goal_id = uuid.UUID(str(raw_goal))
+        except ValueError:
+            return refusal(f'Company goal: "{raw_goal}" is not a goal id.'), None
+        goal = KpiGoal.one(project.workspace, goal_id)
+        if goal is None:
+            return refusal("Company goal: this goal is not in the workspace, or it was removed. Choose another."), None
+        if goal.status != GoalStatus.OPEN:
+            return refusal(f'Company goal: "{goal.name}" is no longer open. Choose an open goal.'), None
+    refused, found = check_fields(
+        access, project, template, values, create_rules.effective_assignees(project, request.data, api)
+    )
+    if found is not None:
+        found.goal, found.access = goal, access
+    return refused, found
 
 
 def check_fields(access, project, template, values, assignees, fill=create_rules.fill_in_the_form):
@@ -148,8 +172,23 @@ def store(found, issue):
     """A teamos_field_value row for each field of the template, one at a time so they keep its order."""
     if found is None:
         return
-    for field, columns in found.rows:
-        FieldValue.objects.create(workspace_id=issue.workspace_id, issue=issue, field=field, **columns)
+    # All of it or none: a work item is not left with half its fields, or a goal with no line in the audit trail.
+    with transaction.atomic():
+        for field, columns in found.rows:
+            FieldValue.objects.create(workspace_id=issue.workspace_id, issue=issue, field=field, **columns)
+        if found.goal is not None:
+            GoalWorkItem.objects.create(
+                workspace_id=issue.workspace_id, goal=found.goal, issue=issue, linked_by=found.access.user
+            )
+            found.access.record(
+                "tickets",
+                "goal_changed",
+                "work_item",
+                issue.id,
+                f'Linked {name_of(issue, issue.project)} to the goal "{found.goal.name}"',
+                before={"goal": None},
+                after={"goal": found.goal.name},
+            )
 
 
 # ---- afterwards: the work item's fields ------------------------------------------------------------
@@ -164,17 +203,44 @@ def name_of(issue, project):
     return f"{project.identifier}-{issue.sequence_id}"
 
 
-def require_read(access, project):
-    if not (access.is_admin or project_role(project, access.user) is not None):
+def require_read(access, project, issue=None):
+    """A member of the project, or an admin of the workspace. With a work item, Plane's rule for a guest too: in
+    a project that does not show guests everything (guest_view_all_features), a guest sees the work items they
+    created and no others, as Plane's own work item view answers them."""
+    role = project_role(project, access.user)
+    if not (access.is_admin or role is not None):
         raise TeamosError(
             f"You are not a member of the {project.name} project, so you cannot see its work items.",
             code="not_allowed",
             status=403,
         )
+    if issue is not None and hidden_from_guest(access, project, issue, role):
+        raise TeamosError(
+            f"You are a guest of the {project.name} project, so you see only the work items you created there.",
+            code="not_allowed",
+            status=403,
+        )
+
+
+def hidden_from_guest(access, project, issue, role):
+    return (
+        role == ROLE.GUEST.value
+        and not access.is_admin
+        and not project.guest_view_all_features
+        and issue.created_by_id != access.user.id
+    )
 
 
 def require_edit(access, project, issue):
-    """As Plane: an admin or member of the project, the work item's creator, or an admin of the workspace."""
+    """As Plane: an admin or member of the project, the work item's creator, or an admin of the workspace; but a
+    member who only reads (ADR 0021) changes no field."""
+    if access.reads_only:
+        raise TeamosError(
+            f"You may not change the fields of {name_of(issue, project)}: only an admin of the workspace does. You "
+            "may change its status.",
+            code="not_allowed",
+            status=403,
+        )
     role = project_role(project, access.user)
     if access.is_admin or (role is not None and (role >= ROLE.MEMBER.value or issue.created_by_id == access.user.id)):
         return

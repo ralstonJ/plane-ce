@@ -11,6 +11,7 @@ import { Button } from "@makeplane/propel/components/button";
 import { PageHead } from "@/components/core/page-title";
 import { ChartModel } from "@/teamos/components/chart/chart-model";
 import { ChartTree } from "@/teamos/components/chart/chart-tree";
+import { PeopleTabs } from "@/teamos/components/people/people-tabs";
 import { useTeamosPeople } from "@/teamos/hooks/use-teamos";
 import type { TTeamosChart } from "@/teamos/types";
 
@@ -36,7 +37,7 @@ const chartView = (chart: TTeamosChart, asked: string | null, upParam: string | 
 };
 
 /**
- * /:workspaceSlug/teamos/chart: My chart, the org chart of today from where the reader is: their managers
+ * /:workspaceSlug/teamos/chart: the "My chart" tab of People, the org chart of today from where the reader is: their managers
  * above, their reports below. A person's name centres the chart on them. ?focus=<person id>&up=<n>&down=<n>
  * is what is shown, so a view has its own address.
  */
@@ -59,15 +60,9 @@ function ChartPage() {
 
   return (
     <>
-      <PageHead title="My chart" />
+      <PageHead title="People · My chart" />
       <div className="flex size-full flex-col gap-6 overflow-y-auto p-6">
-        <div className="flex flex-col gap-2">
-          <h1 className="text-h4-semibold text-primary">My chart</h1>
-          <p className="max-w-2xl text-body-sm-regular text-secondary">
-            Who reports to whom today, from where you are: your manager above you, your reports below. A name centres
-            the chart on that person.
-          </p>
-        </div>
+        <PeopleTabs slug={slug} current="chart" />
         {!chart && error && (
           <p role="alert" className="text-body-sm-regular text-danger-primary">
             The org chart could not be read: {error.message}
@@ -76,7 +71,14 @@ function ChartPage() {
         {!chart && !error && <p className="text-body-sm-regular text-tertiary">Reading the org chart…</p>}
         {chart && view && !view.focus && <NobodyYet slug={slug} canEdit={chart.can_edit} />}
         {view?.focus && (
-          <ChartView slug={slug} asked={asked} view={{ ...view, focus: view.focus }} show={show} centre={centre} />
+          <ChartView
+            slug={slug}
+            asked={asked}
+            view={{ ...view, focus: view.focus }}
+            canEdit={chart?.can_edit ?? false}
+            show={show}
+            centre={centre}
+          />
         )}
       </div>
     </>
@@ -108,12 +110,14 @@ function ChartView({
   slug,
   asked,
   view,
+  canEdit,
   show,
   centre,
 }: {
   slug: string;
   asked: string | null;
   view: TView & { focus: NonNullable<TView["focus"]> };
+  canEdit: boolean;
   show: TShow;
   centre: (personId: string) => void;
 }) {
@@ -130,35 +134,45 @@ function ChartView({
           The person in this address is not in the org chart today.
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="Move around the chart">
-        <Button
-          variant="secondary"
-          size="sm"
-          stretch="auto"
-          label="Centre on me"
-          disabled={!me || onMe}
-          onClick={() => me && centre(me)}
-        />
-        <Button
-          variant="secondary"
-          size="sm"
-          stretch="auto"
-          label="View up"
-          disabled={up >= above}
-          onClick={() => show({ focus: focus.id, up: up + 1, down })}
-        />
-        <Button
-          variant="secondary"
-          size="sm"
-          stretch="auto"
-          label="View down"
-          disabled={up + down >= deepest}
-          onClick={() => show({ focus: focus.id, up, down: down + 1 })}
-        />
-      </div>
-      <div className="overflow-x-auto">
-        <ChartTree workspaceSlug={slug} model={model} focus={focus} up={up} down={down} meId={me} onCentre={centre} />
-      </div>
+      <ChartTree
+        workspaceSlug={slug}
+        model={model}
+        focus={focus}
+        up={up}
+        down={down}
+        meId={me}
+        canEdit={canEdit}
+        onCentre={centre}
+        toolbar={
+          <>
+            <Button
+              variant="secondary"
+              size="sm"
+              stretch="auto"
+              label="Centre on me"
+              disabled={!me || onMe}
+              onClick={() => me && centre(me)}
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              stretch="auto"
+              label="View up"
+              disabled={up >= above}
+              onClick={() => show({ focus: focus.id, up: up + 1, down })}
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              stretch="auto"
+              label="View down"
+              disabled={up + down >= deepest}
+              onClick={() => show({ focus: focus.id, up, down: down + 1 })}
+            />
+            <span className="mx-1 h-5 border-l border-subtle" />
+          </>
+        }
+      />
     </>
   );
 }

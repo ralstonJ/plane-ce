@@ -18,6 +18,9 @@ import { toTeamosError } from "@/teamos/services/api.service";
 import { TeamosMembersService } from "@/teamos/services/members.service";
 import type { TTeamosDesignations } from "@/teamos/types";
 
+/** The Members columns a member (not an admin) sees: the names, and each one's designation (useMemberColumns). */
+export const TEAMOS_MEMBER_COLUMNS = ["Full name", "Display name", "Designation"];
+
 const service = new TeamosMembersService();
 
 type TOption = TTeamosDesignations["roles"][number];

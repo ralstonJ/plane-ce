@@ -12,6 +12,11 @@ import type {
   TTeamosHookPullResult,
   TTeamosHooks,
   TTeamosHookWithSecret,
+  TTeamosCsvFile,
+  TTeamosCsvPlan,
+  TTeamosCsvReading,
+  TTeamosCsvRows,
+  TTeamosCsvSetup,
 } from "@/teamos/types";
 import { TeamosAPIService } from "./api.service";
 
@@ -42,9 +47,50 @@ export class TeamosHooksService extends TeamosAPIService {
     return this.send<TTeamosHookWithSecret>("post", `${this.base(workspaceSlug, projectId)}${hookId}/secret/`);
   }
 
-  /** Pull the hook's source now (apps/api/plane/teamos/intake_pull.py). */
-  async pull(workspaceSlug: string, projectId: string, hookId: string): Promise<TTeamosHookPullResult> {
-    return this.send<TTeamosHookPullResult>("post", `${this.base(workspaceSlug, projectId)}${hookId}/pull/`);
+  /**
+   * Pull the hook's source now (apps/api/plane/teamos/intake_pull.py). fromStart reads every record again, not only
+   * those changed since the last pull.
+   */
+  async pull(
+    workspaceSlug: string,
+    projectId: string,
+    hookId: string,
+    fromStart = false
+  ): Promise<TTeamosHookPullResult> {
+    return this.send<TTeamosHookPullResult>(
+      "post",
+      `${this.base(workspaceSlug, projectId)}${hookId}/pull/`,
+      fromStart ? { from_start: true } : {}
+    );
+  }
+
+  /** How a table's file reads, and what each column would fill (apps/api/plane/teamos/intake_csv.py). Nothing is made. */
+  async readTable(workspaceSlug: string, projectId: string, file: TTeamosCsvFile): Promise<TTeamosCsvReading> {
+    return this.send<TTeamosCsvReading>("post", `${this.base(workspaceSlug, projectId)}csv/`, file);
+  }
+
+  /** Make what the plan needs and the project lacks: the states, the fields, a template, and the table's hook. */
+  async setUpTable(
+    workspaceSlug: string,
+    projectId: string,
+    file: TTeamosCsvFile,
+    plan: TTeamosCsvPlan
+  ): Promise<TTeamosCsvSetup> {
+    return this.send<TTeamosCsvSetup>("post", `${this.base(workspaceSlug, projectId)}csv/`, { ...file, plan });
+  }
+
+  /** Apply one part of the file's rows through the hook, from the row "start"; the answer says where the next is. */
+  async importRows(
+    workspaceSlug: string,
+    projectId: string,
+    hookId: string,
+    file: TTeamosCsvFile,
+    start: number
+  ): Promise<TTeamosCsvRows> {
+    return this.send<TTeamosCsvRows>("post", `${this.base(workspaceSlug, projectId)}${hookId}/csv/`, {
+      ...file,
+      start,
+    });
   }
 
   async remove(

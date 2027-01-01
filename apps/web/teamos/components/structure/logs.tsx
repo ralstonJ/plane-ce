@@ -42,15 +42,9 @@ export const StructureLogs = observer(function StructureLogs({ workspaceSlug }: 
 
   return (
     <section aria-labelledby="structure-logs" className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1">
-        <h2 id="structure-logs" className="text-body-md-medium text-primary">
-          Logs
-        </h2>
-        <p className="max-w-2xl text-body-sm-regular text-secondary">
-          The changes to the org chart, newest first: who made each one, and when. &quot;System&quot; is TeamOS itself,
-          for example a planned role change made on its day.
-        </p>
-      </div>
+      <h2 id="structure-logs" className="text-body-md-medium text-primary">
+        Logs
+      </h2>
       {!log && error && (
         <p role="alert" className="text-body-sm-regular text-danger-primary">
           The changes could not be read: {error.message}

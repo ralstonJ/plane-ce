@@ -28,6 +28,7 @@ import { useAppTheme } from "@/hooks/store/use-app-theme";
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useProject } from "@/hooks/store/use-project";
 import { useUserPermissions } from "@/hooks/store/user";
+import { TEAMOS_READS } from "@/teamos/components/permissions/refuses"; // TEAMOS: a member who only reads
 
 export type TNavigationItem = {
   name: string;
@@ -94,7 +95,7 @@ export const ProjectNavigation = observer(function ProjectNavigation(props: TPro
         name: "Cycles",
         href: `/${workspaceSlug}/projects/${projectId}/cycles`,
         icon: CyclesOutline,
-        access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
+        access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER, TEAMOS_READS], // TEAMOS: a member who only reads still sees them
         shouldRender: project?.cycle_view ?? false,
         sortOrder: 2,
       },
@@ -104,7 +105,7 @@ export const ProjectNavigation = observer(function ProjectNavigation(props: TPro
         name: "Modules",
         href: `/${workspaceSlug}/projects/${projectId}/modules`,
         icon: ModuleOutline,
-        access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
+        access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER, TEAMOS_READS], // TEAMOS: a member who only reads still sees them
         shouldRender: project?.module_view ?? false,
         sortOrder: 3,
       },

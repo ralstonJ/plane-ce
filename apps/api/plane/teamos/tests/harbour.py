@@ -8,7 +8,7 @@ import datetime
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from plane.db.models import User
+from plane.db.models import User, WorkspaceMember
 from plane.license.models import Instance, InstanceAdmin
 
 LONG_AGO = datetime.date(2020, 1, 1)
@@ -24,6 +24,17 @@ def make_instance_admin(someone):
         instance_name="", instance_id="teamos-test", current_version="0", last_checked_at=timezone.now()
     )
     InstanceAdmin.objects.get_or_create(instance=instance, user=someone, defaults={"role": 20})
+
+
+def make_workspace_admin(workspace, someone):
+    """Make a member an admin of the workspace: the dashboards then count everyone's work for them, and they see
+    and change everyone's goals (ADR 0043)."""
+    WorkspaceMember.objects.filter(workspace=workspace, member=someone).update(role=20)
+
+
+def make_workspace_member(workspace, someone):
+    """Make an admin of the workspace a member again."""
+    WorkspaceMember.objects.filter(workspace=workspace, member=someone).update(role=15)
 
 
 def client_for(someone):

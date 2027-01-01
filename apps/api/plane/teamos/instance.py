@@ -4,6 +4,7 @@
 """What God mode reads and does of TeamOS. Plane reads God mode's own session (admin-session-id) for every address
 with "instances" in it, so these live under /api/teamos/instances/.
 
+- The lists of the Create workspace form's company questions (company.py): time zones and industries.
 - The workspace limit and where the installation stands, for its Workspaces page. The limit is set in plane.env
   (TEAMOS_MAX_WORKSPACES, workspaces.py), not in God mode.
 - People: invite someone new to a workspace and place them in its org chart in one save (name, department, role,
@@ -21,7 +22,7 @@ from rest_framework.response import Response
 
 from plane.license.api.permissions import InstanceAdminPermission
 
-from . import invitations
+from . import company, invitations
 from .people import PeopleList, department_options, level_options, role_options
 from .permissions import Access
 from .plane import Workspace
@@ -42,6 +43,15 @@ class WorkspaceLimit(TeamosView):
 
     def get(self, request):
         return Response(state(), status=status.HTTP_200_OK)
+
+
+class CompanyChoices(TeamosView):
+    """GET /api/teamos/instances/company-choices/: the time zones and industries the Create workspace form offers."""
+
+    permission_classes = [IsAuthenticated, IsInstanceAdmin]
+
+    def get(self, request):
+        return Response(company.choices(), status=status.HTTP_200_OK)
 
 
 def why_not(access, workspace):

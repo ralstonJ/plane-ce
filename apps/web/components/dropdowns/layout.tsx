@@ -13,6 +13,7 @@ import { EIssueLayoutTypes } from "@plane/types";
 import { Select } from "@plane/blocks/select";
 // components
 import { IssueLayoutIcon } from "@/components/issues/issue-layouts/layout-icon";
+import { TEAMOS_LAYOUTS } from "@/teamos/layouts"; // TEAMOS: the layouts that are offered
 
 type TLayoutOption = { key: EIssueLayoutTypes; i18n_label: string };
 
@@ -30,6 +31,7 @@ export const LayoutDropDown = observer(function LayoutDropDown(props: TLayoutDro
   const options = useMemo<TLayoutOption[]>(() => {
     const disabled = new Set(disabledLayouts);
     return Object.values(ISSUE_LAYOUT_MAP)
+      .filter((layout) => TEAMOS_LAYOUTS.includes(layout.key)) // TEAMOS: only the table and the calendar
       .filter((layout) => !disabled.has(layout.key))
       .map((layout) => ({ key: layout.key, i18n_label: layout.i18n_label }));
   }, [disabledLayouts]);

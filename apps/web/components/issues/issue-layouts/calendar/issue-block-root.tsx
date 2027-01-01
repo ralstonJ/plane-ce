@@ -12,6 +12,8 @@ import { observer } from "mobx-react";
 import { useOutsideClickDetector } from "@plane/hooks";
 // components
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
+import { teamosDayOf } from "@/teamos/components/work-items/calendar-day"; // TEAMOS: any date
+import { useTeamosCalendarDate } from "@/teamos/components/work-items/calendar-dates"; // TEAMOS: any date
 import type { TRenderQuickActions } from "../list/list-view-types";
 import { HIGHLIGHT_CLASS } from "../utils";
 import { CalendarIssueBlock } from "./issue-block";
@@ -37,7 +39,11 @@ export const CalendarIssueBlockRoot = observer(function CalendarIssueBlockRoot(p
 
   const issue = getIssueById(issueId);
 
-  const canDrag = !isDragDisabled && canEditProperties(issue?.project_id ?? undefined);
+  // TEAMOS: begin (when it was created, updated or completed is not changed by moving it)
+  // const canDrag = !isDragDisabled && canEditProperties(issue?.project_id ?? undefined);
+  const { name: teamosDate, canMove } = useTeamosCalendarDate();
+  const canDrag = canMove && !isDragDisabled && canEditProperties(issue?.project_id ?? undefined);
+  // TEAMOS: end
 
   useEffect(() => {
     const element = issueRef.current;
@@ -48,7 +54,10 @@ export const CalendarIssueBlockRoot = observer(function CalendarIssueBlockRoot(p
       draggable({
         element,
         canDrag: () => canDrag,
-        getInitialData: () => ({ id: issue?.id, date: issue?.target_date }),
+        // TEAMOS: begin (the day of the date the calendar shows)
+        // getInitialData: () => ({ id: issue?.id, date: issue?.target_date }),
+        getInitialData: () => ({ id: issue?.id, date: teamosDayOf(issue, teamosDate) }),
+        // TEAMOS: end
         onDragStart: () => {
           setIsDragging(true);
         },
@@ -57,7 +66,10 @@ export const CalendarIssueBlockRoot = observer(function CalendarIssueBlockRoot(p
         },
       })
     );
-  }, [issue, canDrag]);
+    // TEAMOS: begin (the date the calendar shows)
+    // }, [issue, canDrag]);
+  }, [issue, canDrag, teamosDate]);
+  // TEAMOS: end
 
   useOutsideClickDetector(issueRef, () => {
     issueRef?.current?.classList?.remove(HIGHLIGHT_CLASS);

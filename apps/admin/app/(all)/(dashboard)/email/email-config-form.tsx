@@ -109,7 +109,10 @@ export function InstanceEmailForm(props: IInstanceEmailForm) {
   ];
 
   const onSubmit = async (formData: EmailFormValues) => {
-    const payload: Partial<EmailFormValues> = { ...formData, ENABLE_SMTP: "1" };
+    // TEAMOS: begin (saving this form switches sending back to SMTP from Microsoft 365)
+    // const payload: Partial<EmailFormValues> = { ...formData, ENABLE_SMTP: "1" };
+    const payload: Partial<EmailFormValues> = { ...formData, ENABLE_SMTP: "1", EMAIL_PROVIDER: "smtp" };
+    // TEAMOS: end
 
     try {
       await updateInstanceConfigurations(payload);

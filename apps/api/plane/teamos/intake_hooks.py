@@ -5,9 +5,9 @@
 any project.
 
 Any project gets hooks, as many as it needs (MAX_HOOKS): each has its own address and secret, and a mapping
-that says where the work item's name, description, priority, dates, assignees and external id, and the
-company's fields, are in the sender's JSON, so a monitoring tool's alert or a form service's submission becomes
-a work item as it is sent. A sender that can shape its request as Plane's API
+that says where the work item's name, description, priority, dates (its created date too), assignees and
+external id, and the company's fields, are in the sender's JSON, so a monitoring tool's alert or a form
+service's submission becomes a work item as it is sent. A sender that can shape its request as Plane's API
 takes it uses that instead (teamos/docs/api.md).
 
 A delivery: POST /api/teamos/hooks/<id>/, a JSON object, with the secret as "Authorization: Bearer <secret>"
@@ -20,7 +20,9 @@ template's fields and rules (work_items.check_fields, create_rules.py). It start
 (title, description, state, priority, labels, assignees); what the mapping finds is put over them. With no
 assignee, Plane's default assignee of the project applies, as in Plane's API. With an external id, a delivery
 naming one this hook made before updates that work item (its mapped name, description, priority, dates and
-fields; people's own changes to its state and assignees are kept) instead of making another.
+fields; people's own changes to its state and assignees are kept) instead of making another. Who it is assigned
+to follows the sender too, as long as nobody here has changed it: the people the sender names who can be assigned
+in the project take the place of whoever had it. Once a person changes the assignees, theirs are kept.
 
 Who: an admin of the project, or of the workspace, as for templates, sees, adds, changes and removes a project's
 hooks and makes a new secret; each change is in the audit trail (area "project").
@@ -32,9 +34,11 @@ One standard way in for any source (intake_sources.py, intake_pull.py; teamos/do
   (external_source "teamos-hook:<match key>"); without one a hook finds only its own ("teamos-hook:<its id>").
 - adapter: json (the body as it is) or notion (a Notion page made plain: {props.<property name>}).
 - records_path: a delivery holding a list of records makes or updates a work item for each, in one answer.
+- A form (intake_forms.py): the same address takes an HTML form's fields and files, and attaches the files.
 - signature: a sender that signs its body (Notion, GitHub, …) instead of sending the bearer secret.
 - pull: the hook fetches records from the source on a schedule (intake_pull.py), through the same mapping.
-- A mapping may name {$now}, the time the record was taken (ISO 8601, UTC), for a sender that sends no time.
+- A mapping may name {$now}, the time the record was taken (ISO 8601, UTC), for a sender that sends no time, and
+  {$today}, its day in the workspace's time zone: "{email} {$today}" is one work item a day for each address.
   Dates take a date or a date and time: a time is moved to the workspace's time zone before its day is kept.
 
 The delivery log (teamos_intake_delivery, record): every delivery to a hook that exists gets a row with its answer,
@@ -63,14 +67,25 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
 
-from . import intake_sources, system, work_item_templates, work_items
+from . import intake_forms, intake_sources, system, work_item_templates, work_items
 from .errors import TeamosError, describe
+from .field_values import a_moment as moment_of
 from .field_values import person_name, zone_of
 from .intake_sources import Ignored, SourceError, Verification
 from .models import IntakeDelivery, IntakeHook, WorkItemTemplate
 from .models.intake import DeliveryChannel, DeliveryResult, HookAdapter, HookMode
 from .permissions import Access
-from .plane import Issue, State, base_host, create_work_item, log_exception, update_work_item
+from .plane import (
+    Issue,
+    State,
+    assignee_ids_of,
+    attach_file,
+    base_host,
+    create_work_item,
+    log_exception,
+    others_changed_assignees,
+    update_work_item,
+)
 from .views import TeamosView, WorkspaceEndpoint
 from .work_tasks import a_text, invalid
 
@@ -91,6 +106,8 @@ TARGETS = {
     "priority": "Priority",
     "start_date": "Start date",
     "target_date": "Due date",
+    "created_at": "Created date",
+    "completed_at": "Completed date",
     "assignees": "Assignees",
     "state": "State",
     "external_id": "External id",
@@ -246,11 +263,20 @@ def as_html(text):
     return "".join(f"<p>{html.escape(block).replace(chr(10), '<br>')}</p>" for block in blocks)
 
 
+def a_moment(text):
+    """A date and time, or None for text that is not one, an impossible one (February 30th) included, on which
+    Django's parse_datetime raises."""
+    try:
+        return parse_datetime(text)
+    except ValueError:
+        return None
+
+
 def a_day(what, text, workspace):
     """The day of a date, or of a date and time in the workspace's time zone (a clock-in at 23:30 UTC is the next
     day in Dubai)."""
     if len(text) > 10:
-        moment = parse_datetime(text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text.replace(" ", "T", 1))
+        moment = a_moment(text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text.replace(" ", "T", 1))
         if moment is not None:
             if moment.tzinfo is not None:
                 moment = moment.astimezone(zone_of(workspace))
@@ -263,6 +289,46 @@ def a_day(what, text, workspace):
         ) from None
 
 
+def source_moment(hook, payload, target):
+    """When the source says the record was made (created_at) or completed (completed_at), or None: not mapped,
+    or not in this record."""
+    pattern = hook.mapping.get(target)
+    text = render(pattern, payload) if pattern else ""
+    if not text:
+        return None
+    try:
+        return moment_of(text, hook.project.workspace, TARGETS[target])
+    except ValueError:
+        raise invalid(
+            "mapping",
+            f'{TARGETS[target]}: "{text}" is not a date; send it as YYYY-MM-DD, or a date and time.',
+        ) from None
+
+
+def created_moment(hook, payload):
+    return source_moment(hook, payload, "created_at")
+
+
+def keep_created(issue, moment):
+    """The work item's created date as the source's: Django sets created_at itself on save, so it is written after."""
+    if moment is not None and issue.created_at != moment:
+        Issue.objects.filter(pk=issue.pk).update(created_at=moment)
+        issue.created_at = moment
+
+
+def keep_completed(issue, moment):
+    """A completed work item's completed date as the source's. Plane sets completed_at to the moment the state
+    changes, which for an import is when it came, so the source's is written after, and only when it is the
+    earlier of the two: a source that gives when a record was last edited then never moves a completion later."""
+    if moment is None:
+        return
+    stored = Issue.objects.filter(pk=issue.pk, state__group="completed").values_list("completed_at", flat=True)
+    stored = list(stored)
+    if stored and (stored[0] is None or moment < stored[0]):
+        Issue.objects.filter(pk=issue.pk).update(completed_at=moment)
+        issue.completed_at = moment
+
+
 def state_id_of(project, text):
     """The project's state with this name (any case) or id."""
     states = State.objects.filter(project=project).exclude(group="triage")
@@ -273,8 +339,17 @@ def state_id_of(project, text):
     return str(found.id)
 
 
-def assignee_ids(project, raw):
-    """The members of the project with these addresses (a list, or text with commas): Plane's ids."""
+def keeps_assignees(mapping):
+    """Whether a field of the work item also keeps who the sender names as assignees: then someone who cannot be
+    assigned in the project is left out, since the field still says who it was, instead of refusing the record."""
+    paths = {path.strip() for path in PLACEHOLDER.findall(mapping.get("assignees") or "")}
+    kept = {path.strip() for pattern in (mapping.get("fields") or {}).values() for path in PLACEHOLDER.findall(pattern)}
+    return bool(paths) and paths <= kept
+
+
+def assignee_ids(project, raw, leave_out=False):
+    """The members of the project with these addresses (a list, or text with commas): Plane's ids. An address that
+    is nobody's refuses the record, or with leave_out is left out."""
     if isinstance(raw, list):
         addresses = [as_text(item).strip() for item in raw]
     else:
@@ -282,13 +357,13 @@ def assignee_ids(project, raw):
     addresses = [a for a in addresses if a]
     members = {m.member.email.lower(): str(m.member_id) for m in work_item_templates.assignable(project)}
     unknown = [a for a in addresses if a.lower() not in members]
-    if unknown:
+    if unknown and not leave_out:
         raise invalid(
             "mapping",
             f"Assignees: nobody who can be assigned in the {project.name} project has the address "
             f"{', '.join(unknown)}.",
         )
-    return list(dict.fromkeys(members[a.lower()] for a in addresses))
+    return list(dict.fromkeys(members[a.lower()] for a in addresses if a.lower() in members))
 
 
 # ---- hooks, for an admin --------------------------------------------------------------------------
@@ -344,6 +419,8 @@ def hook_dict(request, hook):
         "pulled_at": hook.pulled_at,
         "pull_error": hook.pull_error,
         "pull_since": (hook.pull_state or {}).get("since"),
+        # The last pull stopped part-way through a long source: the next one goes on from there.
+        "pull_more": intake_sources.more_to_read(hook),
         "url": address(request, hook),
         "secret_hint": hook.secret_hint,
         "secret_made_at": hook.secret_made_at,
@@ -452,6 +529,7 @@ def apply_settings(hook, body):
             raise invalid("signing_key", "Signing key: the text the sender signs with, at most 500 characters.")
         else:
             hook.signing_key = intake_sources.sealed(key.strip())
+    had_credentials = bool(hook.credentials)
     if "credentials" in body or adapter_changed:
         raw = body.get("credentials") if "credentials" in body else None
         hook.credentials = intake_sources.sealed(intake_sources.clean_credentials(hook.adapter, raw)) if raw else None
@@ -460,7 +538,18 @@ def apply_settings(hook, body):
         where = ("url", "database_id", "method", "body", "records_path")
         if any(pull.get(k) != (hook.pull or {}).get(k) for k in where):
             hook.pull_state, hook.pull_error = {}, None  # another source: start from its beginning
+        was, now = intake_sources.site_of((hook.pull or {}).get("url")), intake_sources.site_of(pull.get("url"))
+        if had_credentials and "credentials" not in body and was and now and was != now:
+            # The credentials were given for the site the hook read: they are not sent to another one.
+            raise invalid(
+                "credentials",
+                f"Credentials: the hook now reads another site ({now[1]}, not {was[1]}). Enter the credentials "
+                "for it, or remove them: the ones it has were given for the other site.",
+            )
         hook.pull = pull
+    if hook.credentials and hook.adapter != HookAdapter.NOTION and (hook.pull or {}).get("url"):
+        if not intake_sources.carries_credentials_safely(hook.pull["url"]):
+            raise invalid("pull", intake_sources.NOT_OVER_HTTP)
     if "pending_verification" in body and body.get("pending_verification") in (None, ""):
         hook.pending_verification = None
     if hook.adapter == HookAdapter.NOTION and hook.records_path:
@@ -661,7 +750,9 @@ class Seen:
         self.channel = channel
         self.trusted = False  # it carried the hook's secret, or its signature
         self.secret_body = False  # what was sent is itself a secret (Notion's verification token): never kept
-        self.raw = None  # the body, once read
+        self.raw = None  # the body, once read; a form's, as JSON without its secret
+        self.size = None  # a form's size as sent, its files included
+        self.form = None  # (record, files) of a form
         self.external_id = None
         self.issue = None
         self.outcomes = []  # a row each, for a delivery of several records; none: one row from the answer
@@ -676,10 +767,22 @@ def hook_for_delivery(hook_id, request, seen):
             "not_found",
             status.HTTP_404_NOT_FOUND,
         )
+    form = intake_forms.is_form(request)
     if intake_sources.signed(hook):
+        if form:
+            raise refused("This hook checks signatures, so it takes JSON only, not a form.", "no_forms")
         signed_by_sender(hook, request, seen)
+    elif form:
+        seen.size = size_of(request)
+        given = secret_of(request)
+        if given:  # a wrong one is refused before the files are read
+            bearer(hook, given)
+        seen.form = intake_forms.read(request, seen.size, MAX_DELIVERY)
+        hidden = seen.form[0].pop(intake_forms.SECRET_FIELD, "")
+        if not given:
+            bearer(hook, hidden.strip() if isinstance(hidden, str) else "", form=True)
     else:
-        bearer(hook, request)
+        bearer(hook, secret_of(request))
     seen.trusted = True
     project = hook.project
     if hook.paused:
@@ -729,11 +832,11 @@ def signed_by_sender(hook, request, seen):
     )
 
 
-def bearer(hook, request):
-    given = secret_of(request)
+def bearer(hook, given, form=False):
     if not given:
         raise refused(
-            'This hook needs its secret: send it as "Authorization: Bearer <secret>" or in the header X-TeamOS-Secret.',
+            'This hook needs its secret: send it as "Authorization: Bearer <secret>" or in the header X-TeamOS-Secret'
+            + (f', or in the form\'s hidden field "{intake_forms.SECRET_FIELD}".' if form else "."),
             "no_secret",
             status.HTTP_401_UNAUTHORIZED,
         )
@@ -802,14 +905,18 @@ def plane_values(hook, payload):
     if "state" in mapping and (text := render(mapping["state"], payload)):
         out["state_id"] = state_id_of(project, text)
     if "assignees" in mapping:
-        ids = assignee_ids(project, render(mapping["assignees"], payload, keep_type=True))
+        named = render(mapping["assignees"], payload, keep_type=True)
+        ids = assignee_ids(project, named, leave_out=keeps_assignees(mapping))
         if ids:
             out["assignee_ids"] = ids
     return out
 
 
 def field_values_of(hook, payload):
-    return {key: render(pattern, payload, keep_type=True) for key, pattern in hook.mapping.get("fields", {}).items()}
+    """What the mapping finds for the template's fields. No field holds a list: one (several people, or a
+    multi-select) is its items with commas."""
+    found = {key: render(pattern, payload, keep_type=True) for key, pattern in hook.mapping.get("fields", {}).items()}
+    return {key: as_text(value) if isinstance(value, list) else value for key, value in found.items()}
 
 
 def external_id_of(hook, payload):
@@ -848,6 +955,7 @@ def fill_from(hook, missing):
 def make(hook, actor, access, template, payload, external_id):
     project = hook.project
     data = plane_values(hook, payload)
+    made_at, done_at = created_moment(hook, payload), source_moment(hook, payload, "completed_at")
     values = field_values_of(hook, payload)
     if template is not None:
         data.setdefault("description_html", template.description_html or "<p></p>")
@@ -887,13 +995,20 @@ def make(hook, actor, access, template, payload, external_id):
         raise refused(refusal_.data["error"], refusal_.data["error_code"], refusal_.status_code)
     issue = create_work_item(actor, project, data, origin="teamos-hook")
     work_items.store(found, issue)
+    keep_created(issue, made_at)
+    keep_completed(issue, done_at)
     return issue
 
 
 def update(hook, actor, access, issue, payload):
     project = hook.project
     data = plane_values(hook, payload)
-    data.pop("assignee_ids", None)  # people's own changes to who has it are kept
+    # Who has it follows the sender until someone here changes it: from then on people's own choice is kept.
+    # A delivery that names nobody who can be assigned leaves it as it is.
+    named = data.pop("assignee_ids", None)
+    if named and set(named) != assignee_ids_of(issue) and not others_changed_assignees(issue, actor):
+        data["assignee_ids"] = named
+    made_at, done_at = created_moment(hook, payload), source_moment(hook, payload, "completed_at")
     if data:
         issue = update_work_item(actor, issue, data, origin="teamos-hook")
     values = field_values_of(hook, payload)
@@ -907,9 +1022,12 @@ def update(hook, actor, access, issue, payload):
             "no_such_field",
             status.HTTP_409_CONFLICT,
         )
-    kept = {key: value for key, value in values.items() if key in rows}
+    # Each field changes only when the delivery has a value for it: one it does not carry keeps the stored value.
+    kept = {key: value for key, value in values.items() if key in rows and value not in (None, "")}
     if kept:
         work_items.change(access, project, issue, {"values": kept})
+    keep_created(issue, made_at)
+    keep_completed(issue, done_at)
     return issue
 
 
@@ -932,9 +1050,10 @@ def context_of(hook):
     return actor, Access.of(actor, project.workspace.slug), template_in_use(project, hook.template)
 
 
-def with_builtins(record, now):
-    """The record with what any mapping may name besides the sender's own: {$now}."""
-    return {**record, "$now": now.isoformat().replace("+00:00", "Z")}
+def with_builtins(record, now, workspace):
+    """The record with what any mapping may name besides the sender's own: {$now} and {$today}."""
+    today = now.astimezone(zone_of(workspace)).date().isoformat()
+    return {**record, "$now": now.isoformat().replace("+00:00", "Z"), "$today": today}
 
 
 def apply_record(hook, context, record, seen, now=None):
@@ -942,7 +1061,7 @@ def apply_record(hook, context, record, seen, now=None):
     raises a refusal with its reason. seen.issue and seen.external_id say how far it got."""
     actor, access, template = context
     project = hook.project
-    record = with_builtins(record, now or timezone.now())
+    record = with_builtins(record, now or timezone.now(), project.workspace)
     external_id = external_id_of(hook, record)
     seen.external_id = external_id
     if hook.mode == HookMode.UPDATE and not external_id:
@@ -1031,8 +1150,36 @@ def counts_of(outcomes):
     return counts
 
 
+def deliver_form(request, hook, seen):
+    """A form is one record, whatever the hook's records path: its work item, with its files attached."""
+    record, files = seen.form
+    record["files"] = intake_forms.described(files)
+    seen.raw = json.dumps(record, ensure_ascii=False).encode("utf-8")
+    intake_forms.check(files)
+    context = context_of(hook)
+    stored = intake_forms.store(hook.project.workspace, files)
+    unused = stored
+    try:
+        with transaction.atomic():
+            issue, created = apply_record(hook, context, record, seen)
+            attached = [
+                (item, *attach_file(context[0], issue, item, source_of(hook), origin="teamos-hook")) for item in stored
+            ]
+        unused = [item for item, _, added in attached if not added]
+    finally:
+        intake_forms.discard(unused)
+    answer = answer_for(request, hook, issue, created=created)
+    answer["files"] = [
+        {"id": asset.id, "name": item["name"], "size": item["size"], "attached": added}
+        for item, asset, added in attached
+    ]
+    return Response(answer, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+
 def deliver(request, hook_id, seen):
     hook = hook_for_delivery(hook_id, request, seen)
+    if seen.form is not None:
+        return deliver_form(request, hook, seen)
     payload = payload_of(request, seen)
     try:
         records = intake_sources.push_records(hook, payload)
@@ -1067,9 +1214,13 @@ def deliver(request, hook_id, seen):
             answer_for(request, hook, issue, created=created),
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
         )
-    seen.outcomes = apply_records(hook, context, records, DeliveryChannel.PUSH)
+    outcomes = apply_records(hook, context, records, DeliveryChannel.PUSH)
+    # A delivery with no records made or updated nothing: its one row in the log says so, not "updated".
+    seen.outcomes = outcomes or [
+        Outcome(200, DeliveryResult.IGNORED, "no_records", f'The delivery holds no records at "{hook.records_path}".')
+    ]
     return Response(
-        {"counts": counts_of(seen.outcomes), "records": [outcome.as_answer() for outcome in seen.outcomes]},
+        {"counts": counts_of(outcomes), "records": [outcome.as_answer() for outcome in outcomes]},
         status=status.HTTP_200_OK,
     )
 
@@ -1122,7 +1273,7 @@ def record(request, seen, response):
             outcomes,
             seen.channel,
             sender=(DeliveryRate().get_ident(request) or "")[:100] or None,
-            size=len(raw) if raw is not None else size_of(request),
+            size=seen.size or (len(raw) if raw is not None else size_of(request)),
             body=raw.decode("utf-8", errors="replace") if keep else None,
         )
     except Exception as problem:  # the hook removed meanwhile, or the database: the sender still gets its answer
@@ -1188,7 +1339,7 @@ def list_deliveries(access, project_id, hook_id, query):
         rows = rows.filter(result=result)
     before = (query.get("before") or "").strip()
     if before:
-        moment = parse_datetime(before)
+        moment = a_moment(before)
         if moment is None:
             raise invalid("before", f'Before: "{before}" is not a time; send a delivery\'s "at" as it came.')
         rows = rows.filter(created_at__lt=moment)

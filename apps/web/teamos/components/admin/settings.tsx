@@ -7,11 +7,13 @@ import { useState } from "react";
 import useSWR from "swr";
 import { Button } from "@makeplane/propel/components/button";
 import { InputField } from "@makeplane/propel/components/input-field";
+import { SelectField } from "@makeplane/propel/components/select-field";
 import { setToast } from "@plane/blocks/toast";
 import { plural } from "@/teamos/components/structure/common";
 import { adminService } from "@/teamos/services/admin.service";
 import { toTeamosError } from "@/teamos/services/api.service";
-import type { TTeamosWorkspaceSetting } from "@/teamos/types";
+import { COMPANY_KEYS } from "@/teamos/components/settings/company-settings";
+import type { TTeamosWorkspaceSetting, TTeamosWorkspaceSettingValue } from "@/teamos/types";
 
 /** The settings by what they are about; a setting of no group is under Other. */
 const GROUPS: [string, string, string[]][] = [
@@ -21,9 +23,18 @@ const GROUPS: [string, string, string[]][] = [
     "How many open tasks one person carries, and what the scheduled rules do with late and closed tasks.",
     ["open_task_limit", "escalation_days", "archive_days"],
   ],
+  [
+    "Retention",
+    "How long TeamOS keeps what grows every day; older rows are removed once a day. Plane's own logs keep their own times.",
+    ["notification_days", "delivery_days", "audit_days"],
+  ],
 ];
 
-const shown = (value: string | number) => (typeof value === "string" ? `"${value}"` : String(value));
+const shown = (value: TTeamosWorkspaceSettingValue, setting?: TTeamosWorkspaceSetting) => {
+  const label = setting?.choices.find((choice) => choice.value === value)?.label;
+  if (label) return `"${label}"`;
+  return typeof value === "string" ? `"${value}"` : String(value);
+};
 
 /**
  * Admin › Settings: the workspace's settings (workspace_settings.py), by group, each with its help, its default
@@ -44,7 +55,11 @@ export function AdminSettings({ workspaceSlug }: { workspaceSlug: string }) {
         The settings could not be read: {toTeamosError(read.error).message}
       </p>
     );
-  const data = read.data;
+  // The industry and working week are on Plane's General settings page instead (TeamosCompanySettings).
+  const data = read.data && {
+    ...read.data,
+    settings: read.data.settings.filter((setting) => !COMPANY_KEYS.includes(setting.key)),
+  };
   if (!data) return <p className="text-body-sm-regular text-tertiary">Reading the settings…</p>;
 
   const valueOf = (setting: TTeamosWorkspaceSetting) => typed[setting.key] ?? String(setting.value);
@@ -89,15 +104,9 @@ export function AdminSettings({ workspaceSlug }: { workspaceSlug: string }) {
 
   return (
     <section aria-labelledby="admin-settings" className="flex max-w-3xl flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <h2 id="admin-settings" className="text-body-md-medium text-primary">
-          Settings
-        </h2>
-        <p className="text-body-sm-regular text-secondary">
-          The words, limits and thresholds the pages and the scheduled rules use in this workspace. A setting that was
-          never changed has its default.
-        </p>
-      </div>
+      <h2 id="admin-settings" className="text-body-md-medium text-primary">
+        Settings
+      </h2>
       {!data.can_edit && (
         <p className="rounded-md border border-subtle bg-layer-1 px-3 py-2 text-body-sm-regular text-secondary">
           You can read the settings but not change them: only an admin of the workspace, or a role that may manage the
@@ -123,19 +132,41 @@ export function AdminSettings({ workspaceSlug }: { workspaceSlug: string }) {
                 return (
                   <div key={setting.key} className="flex flex-wrap items-end gap-3">
                     <div className="max-w-md min-w-64 flex-1">
-                      <InputField
-                        size="md"
-                        orientation="vertical"
-                        name={setting.key}
-                        type={setting.kind === "int" ? "number" : "text"}
-                        label={setting.label}
-                        description={`${setting.help} Default: ${shown(setting.default)}.`}
-                        value={value}
-                        disabled={!data.can_edit}
-                        onChange={(event) => setTyped((now) => ({ ...now, [setting.key]: event.target.value }))}
-                      />
+                      {setting.kind === "choice" ? (
+                        <SelectField<string>
+                          label={setting.label}
+                          size="md"
+                          value={value}
+                          disabled={!setting.editable}
+                          onValueChange={(picked) => setTyped((now) => ({ ...now, [setting.key]: picked ?? "" }))}
+                          options={setting.choices}
+                        />
+                      ) : (
+                        <InputField
+                          size="md"
+                          orientation="vertical"
+                          name={setting.key}
+                          type={setting.kind === "int" ? "number" : "text"}
+                          label={setting.label}
+                          description={
+                            data.can_edit && !setting.editable && setting.admin_only
+                              ? `${setting.help} Default: ${shown(setting.default)}. ${setting.admin_only}`
+                              : `${setting.help} Default: ${shown(setting.default)}.`
+                          }
+                          value={value}
+                          disabled={!setting.editable}
+                          onChange={(event) => setTyped((now) => ({ ...now, [setting.key]: event.target.value }))}
+                        />
+                      )}
+                      {setting.kind === "choice" && (
+                        <p className="mt-1 text-body-xs-regular text-tertiary">
+                          {data.can_edit && !setting.editable && setting.admin_only
+                            ? `${setting.help} Default: ${shown(setting.default, setting)}. ${setting.admin_only}`
+                            : `${setting.help} Default: ${shown(setting.default, setting)}.`}
+                        </p>
+                      )}
                     </div>
-                    {data.can_edit && !isDefault && (
+                    {setting.editable && !isDefault && (
                       <Button
                         variant="ghost"
                         size="sm"

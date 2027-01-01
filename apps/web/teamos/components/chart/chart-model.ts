@@ -35,6 +35,22 @@ export class ChartModel {
     return this.reports.get(id) ?? [];
   }
 
+  /** Everyone under them, at any depth. */
+  reportsUnder(id: string): TTeamosChartCard[] {
+    const out: TTeamosChartCard[] = [];
+    const seen = new Set([id]);
+    const walk = (from: string) => {
+      for (const p of this.reportsOf(from)) {
+        if (seen.has(p.id)) continue;
+        seen.add(p.id);
+        out.push(p);
+        walk(p.id);
+      }
+    };
+    walk(id);
+    return out;
+  }
+
   /** Their managers, nearest first. */
   managersAbove(id: string): TTeamosChartCard[] {
     const out: TTeamosChartCard[] = [];

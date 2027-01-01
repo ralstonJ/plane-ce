@@ -23,6 +23,7 @@ import { useUserPermissions } from "@/hooks/store/user";
 // components
 import HeaderFilters from "./filters";
 import { ProjectSearch } from "./search-projects";
+import { TEAMOS_WRITES } from "@/teamos/components/permissions/refuses"; // TEAMOS: a member who only reads
 
 export const ProjectsBaseHeader = observer(function ProjectsBaseHeader() {
   // i18n
@@ -34,7 +35,7 @@ export const ProjectsBaseHeader = observer(function ProjectsBaseHeader() {
   const pathname = usePathname();
   // auth
   const isAuthorizedUser = allowPermissions(
-    [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
+    [EUserPermissions.ADMIN, EUserPermissions.MEMBER, TEAMOS_WRITES], // TEAMOS: a member who only reads adds no project or work item
     EUserPermissionsLevel.WORKSPACE
   );
   const isArchived = pathname.includes("/archives");

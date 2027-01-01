@@ -22,6 +22,7 @@ import { useCsrfToken } from "@/hooks/use-csrf-token";
 import { AuthBanner } from "./auth-banner";
 import { AuthHeader } from "./auth-header";
 import { authErrorHandler } from "./auth-helpers";
+import { TeamosForgotPassword } from "@/teamos/forgot-password"; // TEAMOS: a way back in without the password
 
 // error codes
 enum EErrorCodes {
@@ -165,6 +166,9 @@ export function InstanceSignInForm() {
                 />
               }
             />
+            {/* TEAMOS: begin (Forgot password: Plane's reset in the web app, the same password) */}
+            <TeamosForgotPassword email={formData.email} />
+            {/* TEAMOS: end */}
             <div className="py-2">
               <Button
                 type="submit"

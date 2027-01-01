@@ -69,8 +69,11 @@ class WorkSpaceMemberViewSet(BaseViewSet):
 
         # Get all active workspace members
         workspace_members = self.get_queryset()
-        if workspace_member.role > 5:
-            serializer = WorkspaceMemberAdminSerializer(workspace_members, fields=NON_GUEST_FIELDS, many=True)
+        # TEAMOS: begin (a member sees names, not emails or sign-in methods: only an admin gets those)
+        # if workspace_member.role > 5:
+        if teamos_member_fields := teamos_members.member_fields(workspace_member.role):
+            serializer = teamos_member_fields(workspace_members, fields=NON_GUEST_FIELDS, many=True)
+        # TEAMOS: end
         else:
             serializer = WorkSpaceMemberSerializer(workspace_members, fields=("id", "member", "role"), many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
@@ -88,8 +91,11 @@ class WorkSpaceMemberViewSet(BaseViewSet):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        if workspace_member.role > ROLE.GUEST.value:
-            serializer = WorkspaceMemberAdminSerializer(member, fields=NON_GUEST_FIELDS)
+        # TEAMOS: begin (a member sees names, not emails or sign-in methods: only an admin gets those)
+        # if workspace_member.role > ROLE.GUEST.value:
+        if teamos_member_fields := teamos_members.member_fields(workspace_member.role):
+            serializer = teamos_member_fields(member, fields=NON_GUEST_FIELDS)
+        # TEAMOS: end
         else:
             serializer = WorkSpaceMemberSerializer(member, fields=("id", "member", "role"))
         return Response(serializer.data, status=status.HTTP_200_OK)

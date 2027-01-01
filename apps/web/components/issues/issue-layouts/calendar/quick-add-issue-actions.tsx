@@ -21,6 +21,7 @@ import { cn } from "@plane/utils";
 import { ExistingIssuesListModal } from "@/components/core/modals/existing-issues-list-modal";
 // hooks
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
+import { useTeamosCalendarDate } from "@/teamos/components/work-items/calendar-dates"; // TEAMOS: any date
 import { QuickAddIssueRoot } from "../quick-add";
 
 type TCalendarQuickAddIssueActions = {
@@ -43,6 +44,7 @@ export const CalendarQuickAddIssueActions = observer(function CalendarQuickAddIs
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isExistingIssueModalOpen, setIsExistingIssueModalOpen] = useState(false);
   const { updateIssue } = useIssueDetail();
+  const teamosCalendar = useTeamosCalendarDate(); // TEAMOS: the date the calendar shows
   // derived values
   const ExistingIssuesListModalPayload = addIssuesToView
     ? moduleId
@@ -55,8 +57,18 @@ export const CalendarQuickAddIssueActions = observer(function CalendarQuickAddIs
 
     const issueIds = data.map((i) => i.id);
     const addExistingIssuesPromise = Promise.all(
-      data.map((issue) => updateIssue(workspaceSlug.toString(), projectId.toString(), issue.id, prePopulatedData ?? {}))
-    ).then(() => addIssuesToView?.(issueIds));
+      // TEAMOS: begin (another date is put on them its own way, then the calendar shows them)
+      // data.map((issue) => updateIssue(workspaceSlug.toString(), projectId.toString(), issue.id, prePopulatedData ?? {}))
+      // ).then(() => addIssuesToView?.(issueIds));
+      data.map(
+        (issue) =>
+          teamosCalendar.put(issue.id, prePopulatedData) ??
+          updateIssue(workspaceSlug.toString(), projectId.toString(), issue.id, prePopulatedData ?? {})
+      )
+    )
+      .then(() => addIssuesToView?.(issueIds))
+      .finally(teamosCalendar.reload);
+    // TEAMOS: end
 
     setPromiseToast(addExistingIssuesPromise, {
       loading: t("issue.adding", { count: issueIds.length }),
@@ -89,7 +101,10 @@ export const CalendarQuickAddIssueActions = observer(function CalendarQuickAddIs
           projectId={projectId.toString()}
           isOpen={isExistingIssueModalOpen}
           handleClose={() => setIsExistingIssueModalOpen(false)}
-          searchParams={ExistingIssuesListModalPayload}
+          // TEAMOS: begin (those without the date the calendar shows)
+          // searchParams={ExistingIssuesListModalPayload}
+          searchParams={{ ...ExistingIssuesListModalPayload, ...teamosCalendar.without }}
+          // TEAMOS: end
           handleOnSubmit={handleAddIssuesToView}
           shouldHideIssue={(issue) => {
             if (issue.start_date && prePopulatedData?.target_date) {
@@ -104,6 +119,7 @@ export const CalendarQuickAddIssueActions = observer(function CalendarQuickAddIs
       )}
       <QuickAddIssueRoot
         isQuickAddOpen={isOpen}
+        // oxlint-disable-next-line no-shadow -- TEAMOS: Plane's own line, which the commit's lint check refuses
         setIsQuickAddOpen={(isOpen) => setIsOpen(isOpen)}
         layout={EIssueLayoutTypes.CALENDAR}
         prePopulatedData={prePopulatedData}

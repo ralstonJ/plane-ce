@@ -14,16 +14,19 @@ import { setToast } from "@plane/blocks/toast";
 import { PageHead } from "@/components/core/page-title";
 import {
   DashboardDialog,
-  SHARING_NOTE,
   WIDTH_WORDS,
   WidgetBody,
   WidgetDialog,
   heightWords,
 } from "@/teamos/components/dashboards/common";
+import { NewDashboardDialog } from "@/teamos/components/dashboards/new-dashboard";
+import { RowMenu } from "@/teamos/components/kpis/common";
 import { StructureDialog } from "@/teamos/components/structure/common";
+import { ExportButton, ImportButton } from "@/teamos/components/setup-file";
 import { toTeamosError } from "@/teamos/services/api.service";
+import { setupFileService } from "@/teamos/services/setup-file.service";
 import { dashboardsService } from "@/teamos/services/dashboards.service";
-import type { TTeamosDashboardDetail, TTeamosWidget } from "@/teamos/types";
+import type { TTeamosDashboardDetail, TTeamosSetupFile, TTeamosWidget } from "@/teamos/types";
 
 type TPlace = { id: string; width: number; height: number };
 
@@ -43,62 +46,67 @@ function resized(layout: TPlace[], id: string, change: Partial<TPlace>): TPlace[
 
 type TSetLayout = (layout: TPlace[] | null) => void;
 
-/** What the dashboard is, whose it is and what it counts. */
+/** What the dashboard is, and what the reader cannot tell from the page: that its project is not theirs, said once
+ * for all its widgets, and whose it is when it is someone else's. Its project and who sees it are in its dialog. */
 function DashboardInfo({ dashboard }: { dashboard: TTeamosDashboardDetail["dashboard"] }) {
   return (
     <div className="flex max-w-2xl flex-col gap-1">
       <h1 className="text-h4-semibold text-primary">{dashboard.name}</h1>
       {dashboard.description && <p className="text-body-sm-regular text-secondary">{dashboard.description}</p>}
-      <p className="text-body-sm-medium text-secondary">
-        {dashboard.project
-          ? `Counts ${dashboard.project.name} (${dashboard.project.identifier})`
-          : "Counts all the projects of whoever is looking"}
-      </p>
-      <p className="text-body-xs-regular text-tertiary">
-        {dashboard.mine ? "Yours. " : `${dashboard.owner?.name ?? "Its owner left"}'s. `}
-        {dashboard.sharing === "workspace" ? SHARING_NOTE.workspace : SHARING_NOTE.private}
-      </p>
+      {dashboard.project?.hidden && (
+        <p className="text-body-sm-medium text-secondary">
+          Counts a project you are not a member of, so its widgets show you nothing
+        </p>
+      )}
+      {!dashboard.mine && (
+        <p className="text-body-xs-regular text-tertiary">
+          {dashboard.owner ? `${dashboard.owner.name}'s dashboard` : "Its owner left"}
+        </p>
+      )}
     </div>
   );
 }
 
-/** The buttons beside the dashboard while it is not being arranged. */
+/** What can be done with the dashboard while it is not being arranged: its actions behind one "more" button, so
+ * the page starts with its widgets, and Export beside it. */
 function DashboardActions({
   canEdit,
+  canAdd,
   widgets,
   onAdd,
+  onEditWidgets,
   setLayout,
   onEdit,
   onDelete,
   onCopy,
+  fileName,
+  onExport,
 }: {
   canEdit: boolean;
+  canAdd: boolean;
   widgets: TTeamosWidget[];
   onAdd: () => void;
+  onEditWidgets: () => void;
   setLayout: TSetLayout;
   onEdit: () => void;
   onDelete: () => void;
   onCopy: () => void;
+  fileName: string;
+  onExport: () => Promise<TTeamosSetupFile>;
 }) {
+  const arrange = () => setLayout(widgets.map((w) => ({ id: w.id, width: w.width, height: w.height })));
+  const items: { label: string; danger?: boolean; onClick: () => void }[] = [
+    ...(canEdit ? [{ label: "Add a widget", onClick: onAdd }] : []),
+    ...(canEdit && widgets.length > 0 ? [{ label: "Edit the widgets", onClick: onEditWidgets }] : []),
+    ...(canEdit && widgets.length > 1 ? [{ label: "Arrange", onClick: arrange }] : []),
+    ...(canEdit ? [{ label: "Edit the dashboard", onClick: onEdit }] : []),
+    ...(canAdd ? [{ label: "Make a copy", onClick: onCopy }] : []),
+    ...(canEdit ? [{ label: "Delete the dashboard", danger: true, onClick: onDelete }] : []),
+  ];
   return (
-    <div className="flex flex-wrap gap-2">
-      {canEdit && (
-        <>
-          <Button variant="primary" size="md" stretch="auto" label="Add a widget" onClick={onAdd} />
-          {widgets.length > 1 && (
-            <Button
-              variant="secondary"
-              size="md"
-              stretch="auto"
-              label="Arrange"
-              onClick={() => setLayout(widgets.map((w) => ({ id: w.id, width: w.width, height: w.height })))}
-            />
-          )}
-          <Button variant="secondary" size="md" stretch="auto" label="Edit the dashboard" onClick={onEdit} />
-          <Button variant="secondary" size="md" stretch="auto" label="Delete the dashboard" onClick={onDelete} />
-        </>
-      )}
-      <Button variant="secondary" size="md" stretch="auto" label="Make a copy" onClick={onCopy} />
+    <div className="flex flex-wrap items-center gap-2">
+      <ExportButton what="the dashboard" fileName={fileName} size="md" onExport={onExport} />
+      {items.length > 0 && <RowMenu label="Actions for the dashboard" items={items} />}
     </div>
   );
 }
@@ -110,6 +118,16 @@ function ArrangeBar({ saving, onSave, onCancel }: { saving: boolean; onSave: () 
       <span className="text-body-sm-regular text-secondary">Move and size the widgets, then save the layout.</span>
       <Button variant="primary" size="md" stretch="auto" label="Save the layout" disabled={saving} onClick={onSave} />
       <Button variant="secondary" size="md" stretch="auto" label="Cancel" onClick={onCancel} />
+    </div>
+  );
+}
+
+/** The bar shown while the widgets have their Edit and Remove. */
+function EditBar({ onAdd, onDone }: { onAdd: () => void; onDone: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button variant="secondary" size="md" stretch="auto" label="Add a widget" onClick={onAdd} />
+      <Button variant="primary" size="md" stretch="auto" label="Done" onClick={onDone} />
     </div>
   );
 }
@@ -172,13 +190,14 @@ function PlaceControls({
   );
 }
 
-/** One widget on the grid: its title, its edit buttons, and its count or, while arranging, its place controls. */
+/** One widget on the grid: its title, its buttons while the widgets are being edited, and its count or, while
+ * arranging, its place controls. */
 function WidgetTile({
   widget: w,
   index,
   layout,
   setLayout,
-  canEdit,
+  editable,
   choices,
   workspaceSlug,
   dashboardId,
@@ -189,7 +208,7 @@ function WidgetTile({
   index: number;
   layout: TPlace[] | null;
   setLayout: TSetLayout;
-  canEdit: boolean;
+  editable: boolean;
   choices: TTeamosDashboardDetail;
   workspaceSlug: string;
   dashboardId: string;
@@ -207,7 +226,7 @@ function WidgetTile({
         <h2 className="truncate text-body-sm-medium text-primary" title={w.title}>
           {w.title}
         </h2>
-        {canEdit && !layout && (
+        {editable && !layout && (
           <div className="flex flex-shrink-0 gap-1">
             <Button
               variant="ghost"
@@ -231,7 +250,13 @@ function WidgetTile({
       {layout ? (
         <PlaceControls widget={w} index={index} layout={layout} setLayout={setLayout} choices={choices} />
       ) : (
-        <WidgetBody workspaceSlug={workspaceSlug} dashboardId={dashboardId} widget={w} choices={choices} />
+        <WidgetBody
+          workspaceSlug={workspaceSlug}
+          dashboardId={dashboardId}
+          widget={w}
+          choices={choices}
+          project={choices.dashboard.project}
+        />
       )}
     </li>
   );
@@ -392,6 +417,8 @@ function DashboardView({
   const [widget, setWidget] = useState<TTeamosWidget | "new" | null>(null);
   const [removing, setRemoving] = useState<TTeamosWidget | null>(null);
   const [layout, setLayout] = useState<TPlace[] | null>(null);
+  // Whether the widgets show their Edit and Remove: not while the dashboard is only read.
+  const [editingWidgets, setEditingWidgets] = useState(false);
   const [savingLayout, setSavingLayout] = useState(false);
 
   const dashboard = data.dashboard;
@@ -419,15 +446,21 @@ function DashboardView({
         <DashboardInfo dashboard={dashboard} />
         {layout ? (
           <ArrangeBar saving={savingLayout} onSave={() => void saveLayout()} onCancel={() => setLayout(null)} />
+        ) : editingWidgets && widgets.length > 0 ? (
+          <EditBar onAdd={() => setWidget("new")} onDone={() => setEditingWidgets(false)} />
         ) : (
           <DashboardActions
             canEdit={dashboard.can_edit}
+            canAdd={data.can_add}
             widgets={widgets}
             onAdd={() => setWidget("new")}
+            onEditWidgets={() => setEditingWidgets(true)}
             setLayout={setLayout}
             onEdit={() => setEditing(true)}
             onDelete={() => setDeleting(true)}
             onCopy={() => setCopying(true)}
+            fileName={`dashboard-${dashboard.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+            onExport={() => setupFileService.ofDashboard(slug, dashboard.id)}
           />
         )}
       </div>
@@ -451,7 +484,7 @@ function DashboardView({
               index={index}
               layout={layout}
               setLayout={setLayout}
-              canEdit={dashboard.can_edit}
+              editable={dashboard.can_edit && editingWidgets}
               choices={data}
               workspaceSlug={slug}
               dashboardId={id}
@@ -482,6 +515,55 @@ function DashboardView({
   );
 }
 
+/** The dashboards the person sees as tabs, to go from one to the next; the one shown is marked. Whoever may add
+ * dashboards has "New dashboard" after the last tab. */
+function DashboardTabs({ slug, id }: { slug: string; id: string }) {
+  const [adding, setAdding] = useState(false);
+  // The key of /teamos/dashboards, which opens the first of them, so the two share one reading.
+  const { data } = useSWR(slug ? `TEAMOS_DASHBOARDS_${slug}` : null, () => dashboardsService.list(slug));
+  const tab = "shrink-0 border-b-2 px-3 py-2 text-body-sm-medium whitespace-nowrap";
+  return (
+    // The tabs scroll sideways; "New dashboard" stays at the end of the row, in sight.
+    <nav aria-label="Dashboards" className="flex shrink-0 items-center border-b border-subtle">
+      <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
+        {(data?.dashboards ?? []).map((d) => (
+          <Link
+            key={d.id}
+            href={`/${slug}/teamos/dashboards/${d.id}/`}
+            aria-current={d.id === id ? "page" : undefined}
+            className={`${tab} ${
+              d.id === id
+                ? "border-accent-strong text-accent-primary"
+                : "border-transparent text-secondary hover:text-primary"
+            }`}
+          >
+            {d.name}
+          </Link>
+        ))}
+      </div>
+      {data?.can_add && (
+        <span className="ml-2 shrink-0">
+          <ImportButton
+            what="a dashboard"
+            onImport={(file) => setupFileService.dashboards(slug, file)}
+            onDone={() => void mutate(`TEAMOS_DASHBOARDS_${slug}`)}
+          />
+        </span>
+      )}
+      {data?.can_add && (
+        <button
+          type="button"
+          className="ml-2 shrink-0 rounded-md border border-subtle px-2 py-1 text-body-xs-medium whitespace-nowrap text-secondary hover:bg-layer-1"
+          onClick={() => setAdding(true)}
+        >
+          + New dashboard
+        </button>
+      )}
+      {data && <NewDashboardDialog slug={slug} open={adding} list={data} onClose={() => setAdding(false)} />}
+    </nav>
+  );
+}
+
 /**
  * /:workspaceSlug/teamos/dashboards/:dashboardId: one dashboard, its widgets on a grid twelve columns wide, each
  * counting for the person looking. Whoever may change it adds, edits and removes widgets, and arranges them
@@ -501,9 +583,7 @@ export default function DashboardPage() {
     <>
       <PageHead title={dashboard?.name ?? "Dashboard"} />
       <div className="flex size-full flex-col gap-6 overflow-y-auto p-6">
-        <Link href={`/${slug}/teamos/dashboards/`} className="text-body-sm-regular text-secondary hover:underline">
-          All dashboards
-        </Link>
+        <DashboardTabs slug={slug} id={id} />
         {error && (
           <p role="alert" className="text-body-sm-regular text-danger-primary">
             The dashboard could not be read: {toTeamosError(error).message}

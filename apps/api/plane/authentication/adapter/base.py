@@ -98,6 +98,9 @@ class Adapter:
 
     def __check_signup(self, email):
         """Check if sign up is enabled or not and raise exception if not enabled"""
+        from plane.teamos import signup as teamos_signup  # TEAMOS: here, as TeamOS imports this module
+
+        teamos_signup.refuse_new_account(self.request, email)  # TEAMOS: a new account only from its invite link
 
         # Get configuration value
         (ENABLE_SIGNUP,) = get_configuration_value([

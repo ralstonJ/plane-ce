@@ -30,6 +30,7 @@ from plane.db.models import (
     UserFavorite,
     DeployBoard,
     Intake,
+    IssueSequence,  # TEAMOS: the last work item number, in get_queryset
     Project,
     ProjectIdentifier,
     ProjectMember,
@@ -88,6 +89,13 @@ class ProjectViewSet(BaseViewSet):
                 ).values("anchor")
             )
             .annotate(sort_order=Subquery(sort_order))
+            # TEAMOS: begin (ProjectListSerializer.next_work_item_sequence, without a query for each project)
+            .annotate(
+                last_work_item_sequence=Subquery(
+                    IssueSequence.objects.filter(project_id=OuterRef("pk")).order_by("-sequence").values("sequence")[:1]
+                )
+            )
+            # TEAMOS: end
             .prefetch_related(
                 Prefetch(
                     "project_projectmember",

@@ -573,7 +573,11 @@ def notifications(
                             bulk_email_logs.append(
                                 EmailNotificationLog(
                                     triggered_by_id=actor_id,
-                                    receiver_id=subscriber,
+                                    # TEAMOS: begin (the email is for the person mentioned, not for
+                                    # `subscriber`: the last subscriber, or the task's own argument)
+                                    # receiver_id=subscriber,
+                                    receiver_id=mention_id,
+                                    # TEAMOS: end
                                     entity_identifier=issue_id,
                                     entity_name="issue",
                                     data={
@@ -622,7 +626,11 @@ def notifications(
                                 bulk_email_logs.append(
                                     EmailNotificationLog(
                                         triggered_by_id=actor_id,
-                                        receiver_id=subscriber,
+                                        # TEAMOS: begin (the email is for the person mentioned, not for
+                                        # `subscriber`: the last subscriber, or the task's own argument)
+                                        # receiver_id=subscriber,
+                                        receiver_id=mention_id,
+                                        # TEAMOS: end
                                         entity_identifier=issue_id,
                                         entity_name="issue",
                                         data={

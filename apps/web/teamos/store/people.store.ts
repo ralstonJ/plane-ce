@@ -32,6 +32,8 @@ export interface ITeamosPeopleStore {
    * the list again. A refusal is thrown as a TeamosApiError with the reason; nothing changes.
    */
   save: (workspaceSlug: string, personId: string | null, data: object) => Promise<TTeamosProfile>;
+  /** Invites several people at once (Plane's Invite form, for the instance admin); the list is read again. */
+  invite: (workspaceSlug: string, people: object[]) => Promise<{ invited: number; added: string[] }>;
   /** Cancels someone's planned role change; as save(). */
   cancelPlannedMove: (workspaceSlug: string, personId: string) => Promise<TTeamosProfile>;
 }
@@ -53,6 +55,7 @@ export class TeamosPeopleStore implements ITeamosPeopleStore {
       fetchPeople: action,
       fetchProfile: action,
       save: action,
+      invite: action,
       cancelPlannedMove: action,
     });
   }
@@ -119,6 +122,12 @@ export class TeamosPeopleStore implements ITeamosPeopleStore {
         ? await this.service.changePerson(workspaceSlug, personId, data)
         : await this.service.addPerson(workspaceSlug, data)
     );
+
+  invite = async (workspaceSlug: string, people: object[]) => {
+    const answer = await this.service.invitePeople(workspaceSlug, people);
+    await this.fetchPeople(workspaceSlug).catch(() => undefined);
+    return answer;
+  };
 
   cancelPlannedMove = async (workspaceSlug: string, personId: string) =>
     this.keepSaved(workspaceSlug, await this.service.cancelPlannedMove(workspaceSlug, personId));

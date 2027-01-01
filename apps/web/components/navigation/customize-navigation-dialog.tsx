@@ -62,7 +62,9 @@ type TWorkspaceNavigationItem = {
 };
 
 const PERSONAL_ITEMS: Array<{ key: TPersonalNavigationItemKey; labelTranslationKey: string }> = [
-  { key: "stickies", labelTranslationKey: "sidebar.stickies" },
+  // TEAMOS: begin (TeamOS has no Stickies item in the sidebar, so it is not offered here)
+  // { key: "stickies", labelTranslationKey: "sidebar.stickies" },
+  // TEAMOS: end
   { key: "your_work", labelTranslationKey: "sidebar.your_work" },
   { key: "drafts", labelTranslationKey: "drafts" },
 ];

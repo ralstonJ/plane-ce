@@ -8,9 +8,12 @@
  * only a code, `teamos_refusal`, so a link cannot put words of its own on this page. The words name no setting and no
  * address: the person at the form cannot change either. A setting that is not an address is in the api's log.
  */
-const CODES = new Set(["not_admin_email", "bad_admin_email"]);
 const INVALID_ADDRESS = "Invalid address. Please contact your admin.";
+const WORDS: Record<string, string> = {
+  not_admin_email: INVALID_ADDRESS,
+  bad_admin_email: INVALID_ADDRESS,
+};
 
 /** The words for the code in the address, or undefined. */
 export const setupRefusal = (code: string | null | undefined): string | undefined =>
-  code && CODES.has(code) ? INVALID_ADDRESS : undefined;
+  code && Object.hasOwn(WORDS, code) ? WORDS[code] : undefined;

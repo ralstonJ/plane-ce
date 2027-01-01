@@ -39,7 +39,10 @@ def get_configuration_value(keys):
     return tuple(environment_list)
 
 
-def get_email_configuration():
+# TEAMOS: begin (Plane's reader, wrapped below: an empty EMAIL_PORT, left by turning email off, is the default port)
+# def get_email_configuration():
+def _plane_email_configuration():
+    # TEAMOS: end
     return get_configuration_value(
         [
             {"key": "EMAIL_HOST", "default": os.environ.get("EMAIL_HOST")},
@@ -57,3 +60,12 @@ def get_email_configuration():
             },
         ]
     )
+
+
+# TEAMOS: begin (an empty EMAIL_PORT is Plane's default 587: every sender does int() of it, also when Graph sends)
+def get_email_configuration():
+    values = _plane_email_configuration()
+    return (*values[:3], values[3] or os.environ.get("EMAIL_PORT") or 587, *values[4:])
+
+
+# TEAMOS: end

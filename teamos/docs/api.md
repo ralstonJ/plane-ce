@@ -9,7 +9,7 @@ The scenario `teamos/e2e/scenarios/public-api.spec.ts` sends the requests below,
 ## What a sender needs
 
 - **A person, and their key.** A Plane API key belongs to a person, not to a workspace or a project. Plane calls them access tokens: Profile settings › Personal Access Tokens (`/settings/profile/api-tokens`), "Add access token", a title, a description and an expiry (1 week, 1 month, 3 months, 1 year, a date of its own, or "Never expires"), then "Generate token". Plane shows the token once and never again; keep it in the sender's own secret store, never in code, a document or a ticket. Whatever the sender creates is the key's person's doing: they are its creator, Plane's activity says so, and the org chart's rules are theirs.
-- **Give each sender a person of its own** (an account such as "Website form", invited to the workspace like anyone else), so its work items say where they came from, its rights are only what it needs, and its key can be withdrawn without touching anyone's. Make it a **member** (or admin) of each project it writes to: Plane refuses a guest of the project, or someone not in it ([Refusals](#refusals)). If its role on the company's org chart says "Create tickets: No", it may not create; someone not on the chart may.
+- **Give each sender a person of its own** (an account such as "Website form", invited to the workspace like anyone else), so its work items say where they came from, its rights are only what it needs, and its key can be withdrawn without touching anyone's. Make it a member of the workspace, and a **member** (or admin) of each project it writes to: Plane refuses a guest of the project, or someone not in it ([Refusals](#refusals)). If its role on the company's org chart says "Create tickets: No", it may not create; someone not on the chart may.
 - **The ids it sends**, from the same API with the same key:
   - the workspace's slug, from its URL (`/claims-company/…`);
   - the project: `GET /api/v1/workspaces/<slug>/projects/` (each with `id`, `name` and `identifier`);
@@ -62,6 +62,30 @@ Plane's refusals say why in `detail`; ours in `error`, with `error_code`. Nothin
 | `400`  | `TEMPLATE_RULES`: a required field left out, or the template's assignee rule not met (`missing` lists the fields)                           | `Work item not created: the Claims template "Workshop survey" requires "Workshop name". Fill it in the create form. It must also be assigned to the Handler (Hugo).`                |
 | `409`  | The same `external_source` and `external_id` again                                                                                          | `error`, with the existing work item's `id` ([above](#sending-again-without-making-two))                                                                                            |
 | `429`  | More than the key's rate (`API_KEY_RATE_LIMIT` in the env file; Plane's default is 60 a minute)                                             | Plane's own; wait and send again                                                                                                                                                    |
+
+## A form with a file
+
+A form that takes a name and a file sends both in one request to an inbound webhook of the project ([backend.md](backend.md#forms)), which makes the work item and attaches the file. Add the hook in project settings › **Hooks** with **Name** mapped to `{name}` and "What a record does" set to Only make, and keep its address and secret.
+
+```bash
+curl -sS -X POST "https://plane.example.com/api/teamos/hooks/HOOK_ID/" \
+  -H "X-TeamOS-Secret: YOUR_SECRET" \
+  -F "name=Broken windscreen" \
+  -F "file=@claim.pdf"
+```
+
+On a page of your own, with the secret in a hidden field:
+
+```html
+<form action="https://plane.example.com/api/teamos/hooks/HOOK_ID/" method="post" enctype="multipart/form-data">
+  <input type="hidden" name="teamos_secret" value="YOUR_SECRET" />
+  <input name="name" required />
+  <input name="file" type="file" required />
+  <button>Send</button>
+</form>
+```
+
+Whoever can open such a page can read its secret, and so can send to that hook. On a public website, send the form to the site's own server, which adds the secret as a header, and checks for spam.
 
 ## Keys over time
 

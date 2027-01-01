@@ -18,7 +18,9 @@ another number.
 - Nothing offers what would be refused. At the limit Plane's instance answer says workspace creation is
   disabled (is_workspace_creation_disabled, a marked line in InstanceEndpoint), so the web app shows no
   "Create workspace"; God mode hides its button and says why (apps/admin/teamos/workspace-limit.tsx).
-- Each new workspace starts its audit trail with who created it (created()).
+- Each new workspace starts its audit trail with who created it (created()). Created in God mode, it also starts
+  with the company's time zone, industry and working week given on the form (company.py): room(data) refuses one
+  that does not pass before Plane makes the workspace, and created(..., data) saves them after.
 - God mode reads where the installation stands through instance.py; it does not change the limit.
 
 Plane's views import this module, so it imports none of our views.
@@ -36,7 +38,7 @@ from rest_framework.response import Response
 from plane.db.models import Workspace
 from plane.utils.cache import invalidate_cache_directly
 
-from . import audit
+from . import audit, company
 
 VARIABLE = "TEAMOS_MAX_WORKSPACES"
 DEFAULT_LIMIT = 1
@@ -84,9 +86,12 @@ def full():
     return state()["reached"]
 
 
-def room():
+def room(data=None):
     """None while another workspace may be created; else the refusal, in Plane's own error shape, for
-    Plane's create views to answer with."""
+    Plane's create views to answer with. With the request's data (God mode's view), the company's answers in it
+    must pass too (company.refusal)."""
+    if data is not None and (refused := company.refusal(data)):
+        return refused
     now = state()
     if not now["reached"]:
         return None
@@ -101,8 +106,9 @@ def refresh_instance(**signal):
     invalidate_cache_directly(path="/api/instances/", user=False)
 
 
-def created(workspace_id, user, in_god_mode):
-    """The first row of the new workspace's audit trail: who created it, and where."""
+def created(workspace_id, user, in_god_mode, data=None):
+    """The first row of the new workspace's audit trail: who created it, and where; then the company's answers
+    sent with it, if any (company.start)."""
     refresh_instance()
     workspace = Workspace.objects.get(pk=workspace_id)
     where = " in God mode" if in_god_mode else ""
@@ -116,3 +122,5 @@ def created(workspace_id, user, in_god_mode):
         f'Created the workspace "{workspace.name}"{where}',
         after={"name": workspace.name, "slug": workspace.slug},
     )
+    if data is not None:
+        company.start(workspace, user, data)

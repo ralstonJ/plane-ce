@@ -36,6 +36,11 @@ export class TeamosPeopleService extends TeamosAPIService {
     return this.send<TTeamosProfile>("post", this.url(workspaceSlug), data);
   }
 
+  /** Invite several people at once, each placed in the chart when it has a role; all or none (people/invite/). */
+  async invitePeople(workspaceSlug: string, people: object[]): Promise<{ invited: number; added: string[] }> {
+    return this.send<{ invited: number; added: string[] }>("post", `${this.url(workspaceSlug)}invite/`, { people });
+  }
+
   async cancelPlannedMove(workspaceSlug: string, personId: string): Promise<TTeamosProfile> {
     return this.send<TTeamosProfile>("delete", `${this.url(workspaceSlug, personId)}planned-move/`);
   }

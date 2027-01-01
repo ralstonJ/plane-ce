@@ -30,6 +30,7 @@ import { IssueFilterHelperStore } from "../helpers/issue-filter-helper.store";
 // helpers
 // types
 import type { IIssueRootStore } from "../root.store";
+import { withOfferedLayout } from "@/teamos/layouts"; // TEAMOS: only the table and the calendar are offered
 // constants
 
 export interface IProjectViewIssuesFilter extends IBaseIssueFilterStore {
@@ -145,7 +146,12 @@ export class ProjectViewIssuesFilter extends IssueFilterHelperStore implements I
 
   mutateFilters: IProjectViewIssuesFilter["mutateFilters"] = action((workspaceSlug, viewId, viewDetails) => {
     const richFilters: TWorkItemFilterExpression = viewDetails?.rich_filters;
-    const displayFilters: IIssueDisplayFilterOptions = this.computedDisplayFilters(viewDetails?.display_filters);
+    // TEAMOS: begin (the table, for whoever has a layout saved that is not offered)
+    // const displayFilters: IIssueDisplayFilterOptions = this.computedDisplayFilters(viewDetails?.display_filters);
+    const displayFilters: IIssueDisplayFilterOptions = withOfferedLayout(
+      this.computedDisplayFilters(viewDetails?.display_filters)
+    );
+    // TEAMOS: end
     const displayProperties: IIssueDisplayProperties = this.computedDisplayProperties(viewDetails?.display_properties);
 
     // fetching the kanban toggle helpers in the local storage

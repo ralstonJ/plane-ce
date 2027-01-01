@@ -194,6 +194,11 @@ class Rules:
             .first()
         )
 
+    def owners_of(self, issues):
+        """{work item id: owner_of() it} for these work items that have one, in one query."""
+        rows = IssueAssignee.objects.filter(issue__in=issues).order_by("issue_id", "-created_at").distinct("issue_id")
+        return dict(rows.values_list("issue_id", "assignee_id"))
+
     def tell(self, user_id, kind, title, body=None, issue=None, link=None, dedupe=None):
         return notify.tell(self.workspace, user_id, kind, title, body, issue, link, dedupe)
 
@@ -565,7 +570,8 @@ def escalate(workspace, today):
     if not steps_of:
         return 0
     n = 0
-    overdue = open_tasks(rules).filter(issue__target_date__lt=today).select_related("issue", "issue__project")
+    overdue = list(open_tasks(rules).filter(issue__target_date__lt=today).select_related("issue", "issue__project"))
+    owners = rules.owners_of([task.issue_id for task in overdue])
     for task in overdue:
         steps = steps_of.get(task.type_id) or steps_of.get(None) or []
         index = next((i for i, s in enumerate(steps) if s.position > task.escalation_level), None)
@@ -575,7 +581,7 @@ def escalate(workspace, today):
         days = working_days_between(issue.target_date, today)
         if days < step.after_working_days:
             continue
-        owner_id = rules.owner_of(issue)
+        owner_id = owners.get(issue.id)
         owner = rules.rolemap.person_of_user(owner_id) if owner_id else None
         target, words = escalation_target(rules, task, owner, steps, index)
         if target is None:

@@ -14,5 +14,13 @@ const OURS = "../teamos/app";
  * beside its own settings pages, so they get its sign-in check, sidebar and header.
  */
 export const teamosAdminRoutes: RouteConfigEntry[] = [
-  layout(`${OURS}/layout.tsx`, [route("people", `${OURS}/people/page.tsx`)]),
+  layout(`${OURS}/layout.tsx`, [
+    route("people", `${OURS}/people/page.tsx`),
+    route("two-factor", `${OURS}/two-factor/page.tsx`),
+  ]),
+];
+
+/** Our God mode pages for someone who is not signed in yet, so outside its dashboard. */
+export const teamosAdminOpenRoutes: RouteConfigEntry[] = [
+  layout(`${OURS}/second-step/layout.tsx`, [route("second-step", `${OURS}/second-step/page.tsx`)]),
 ];

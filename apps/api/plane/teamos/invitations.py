@@ -47,16 +47,17 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
 
-from . import audit, jobs
+from . import audit, jobs, super_admin
 from .errors import TeamosError
 from .members import INVITE_ADMIN, is_instance_admin
-from .models import Audit
+from .models import Audit, InvitationName
 from .plane import ROLE, User, WorkspaceMember, WorkspaceMemberInvite, base_host, workspace_invitation
 
 VALID_DAYS = 7
 VALID_FOR = datetime.timedelta(days=VALID_DAYS)
 EXPIRED = "invitation_expired"
 RESENT = "invitation_resent"
+WITHDRAWN = "invitation_cancelled"
 SENT = "invitation_sent"
 # What someone invited may do in the workspace, as Plane's invite form names Plane's roles.
 ACCESS = {ROLE.ADMIN.value: "Admin", ROLE.MEMBER.value: "Member", ROLE.GUEST.value: "Guest"}
@@ -162,6 +163,87 @@ def addresses(emails):
     return found
 
 
+# ---- the name of whom an invitation is for ------------------------------------------------------
+NAME_LENGTH = 255
+# Plane's own tests invite by address alone: plane_tests.py turns this off for them only.
+NAMES_REQUIRED = True
+NAMES_ELSEWHERE = (
+    "Invitations need each person's first and last name. Invite from the workspace's settings (Members), which "
+    "asks for them."
+)
+
+
+def clean_name(value):
+    return " ".join(value.split()) if isinstance(value, str) else ""
+
+
+def refuse_unnamed(emails):
+    """None, or 400 naming each address of Plane's invite form ([{"email", "role", "first_name", "last_name"},
+    ...]) sent without a first name, or with a name too long: the account set up from the invitation takes the
+    name, so the invited person is not asked for it."""
+    if not NAMES_REQUIRED:
+        return None
+    unnamed, too_long = [], []
+    for row in emails or []:
+        if not isinstance(row, dict) or not isinstance(row.get("email"), str) or not row["email"].strip():
+            continue
+        email = row["email"].strip().lower()
+        first, last = clean_name(row.get("first_name")), clean_name(row.get("last_name"))
+        if not first:
+            unnamed.append(email)
+        elif len(first) > NAME_LENGTH or len(last) > NAME_LENGTH:
+            too_long.append(email)
+    if not unnamed and not too_long:
+        return None
+    if not any(isinstance(row, dict) and "first_name" in row for row in emails):
+        # A form with no name fields (Plane's onboarding "Invite your team"): say where names are asked.
+        return Response({"error": NAMES_ELSEWHERE, "code": "NAME_NEEDED"}, status=status.HTTP_400_BAD_REQUEST)
+    reasons = []
+    if unnamed:
+        reasons.append(f"Type the first name of each person you invite: {', '.join(unnamed)}.")
+    if too_long:
+        reasons.append(f"Keep each name to {NAME_LENGTH} characters: {', '.join(too_long)}.")
+    return Response({"error": " ".join(reasons), "code": "NAME_NEEDED"}, status=status.HTTP_400_BAD_REQUEST)
+
+
+def name(invitation, first_name, last_name=""):
+    """Keep the name an admin typed for this invitation."""
+    first, last = clean_name(first_name)[:NAME_LENGTH], clean_name(last_name)[:NAME_LENGTH]
+    if not first:
+        return
+    InvitationName.objects.update_or_create(
+        invitation=invitation,
+        defaults={"workspace_id": invitation.workspace_id, "first_name": first, "last_name": last},
+    )
+
+
+def keep_names(workspace, emails):
+    """After Plane's invite view wrote its invitations: the name typed for each, from its form."""
+    for row in emails or []:
+        if not isinstance(row, dict) or not isinstance(row.get("email"), str):
+            continue
+        invitation = (
+            live(WorkspaceMemberInvite.objects.filter(workspace=workspace, email__iexact=row["email"].strip()))
+            .order_by("-created_at")
+            .first()
+        )
+        if invitation is not None:
+            name(invitation, row.get("first_name"), row.get("last_name"))
+
+
+def name_of(invitation):
+    """(first name, last name) typed for the invitation, or None for one sent without (before names were asked,
+    or by Plane's API)."""
+    row = InvitationName.objects.filter(invitation=invitation).first()
+    return (row.first_name, row.last_name) if row else None
+
+
+def split_name(full_name):
+    """A name typed as one (God mode's People, the chart): its first word, and the rest."""
+    words = clean_name(full_name).split(" ", 1)
+    return words[0], (words[1] if len(words) > 1 else "")
+
+
 def refuse_taken(workspace, emails):
     """None, or 409 naming each address that is already an active member of the workspace or has an invitation
     that has not expired. Nothing is sent then."""
@@ -214,6 +296,23 @@ CANCELLED = "This invitation was cancelled by an admin of the workspace, so the 
 REPLACED = "This invitation was sent again with a new link, so this one no longer works. "
 
 
+def gone_reason(row):
+    """Why the link of an invitation that is no longer there (Plane's soft-deleted row) does not open, as
+    (message, error code)."""
+    if row.accepted:
+        return "This invitation was already accepted. Sign in to open the workspace.", GONE
+    if Audit.objects.filter(action=RESENT, entity_type="invitation", before__id=str(row.id)).exists():
+        return REPLACED + "Use the link in the latest email you were sent.", GONE
+    if is_expired(row):
+        when = expires_at(row)
+        return (
+            f"This invitation expired on {day(when, row.workspace)}. Invitations are valid for {VALID_DAYS} "
+            f"days: {SEND_IT_AGAIN}.",
+            "INVITATION_EXPIRED",
+        )
+    return CANCELLED + "Ask an admin of the workspace to invite you again.", GONE
+
+
 def refuse_gone(slug, pk):
     """None while the invitation is there; else 410 with why its link no longer works."""
     if WorkspaceMemberInvite.objects.filter(pk=pk, workspace__slug=slug).exists():
@@ -221,15 +320,10 @@ def refuse_gone(slug, pk):
     row = WorkspaceMemberInvite.all_objects.filter(pk=pk, workspace__slug=slug).first()
     if row is None:
         return None  # never there: Plane's own 404
-    if row.accepted:
-        message = "This invitation was already accepted. Sign in to open the workspace."
-    elif Audit.objects.filter(action=RESENT, entity_type="invitation", before__id=str(row.id)).exists():
-        message = REPLACED + "Use the link in the latest email you were sent."
-    elif is_expired(row):
+    if not row.accepted and is_expired(row):
         return refuse_expired(row)
-    else:
-        message = CANCELLED + "Ask an admin of the workspace to invite you again."
-    return Response({"error": message, "error_code": GONE}, status=status.HTTP_410_GONE)
+    message, code = gone_reason(row)
+    return Response({"error": message, "error_code": code}, status=status.HTTP_410_GONE)
 
 
 # ---- for the Members settings page --------------------------------------------------------------
@@ -269,10 +363,12 @@ def resend(workspace, request, invitation_id):
             workspace=workspace,
             email=old.email,
             role=old.role,
-            message=old.message,
             token=token_for(old.email),
             created_by=request.user,
         )
+        if named := name_of(old):
+            name(new, *named)
+        super_admin.carry(old, new)
         audit.record(
             workspace,
             request.user,
@@ -297,6 +393,34 @@ def resend(workspace, request, invitation_id):
 
 
 # ---- inviting from the chart --------------------------------------------------------------------
+def withdrawn(user, invitation):
+    """Write Plane's Remove (cancelling a pending invitation) to the audit trail: who, when, and which
+    address, and take out of the org chart the person added for it, who now has no way to join
+    (logins.end_uninvited). Called from Plane's view, in a marked line, once the invitation is removed."""
+    from . import logins  # logins imports this module
+    from .permissions import workspace_today
+
+    workspace = invitation.workspace
+    audit.record(
+        workspace,
+        user,
+        "workspace",
+        WITHDRAWN,
+        "invitation",
+        invitation.id,
+        f"Cancelled the invitation to {invitation.email}, invited as {ACCESS.get(invitation.role, invitation.role)}",
+        before={
+            "id": invitation.id,
+            "email": invitation.email,
+            "role": ACCESS.get(invitation.role, invitation.role),
+            "sent_at": invitation.created_at,
+            "expires_at": expires_at(invitation),
+        },
+    )
+    if not invitation.accepted:
+        logins.end_uninvited(workspace, user, invitation.email, workspace_today(workspace))
+
+
 def invite_refusal(workspace, user):
     """Why this user may not invite someone new to the workspace, or None: Plane lets its admins only."""
     role = (
@@ -322,7 +446,7 @@ def check_new(workspace, user, email, access):
         raise TeamosError(message, code="invalid", status=400, fields={"invite_role": message})
     if access >= ROLE.ADMIN.value and not is_instance_admin(user.id):
         raise TeamosError(INVITE_ADMIN, code="not_allowed", status=403, fields={"invite_role": INVITE_ADMIN})
-    email = (email or "").strip().lower()
+    email = str(email or "").strip().lower()
     try:
         validate_email(email)
     except ValidationError:
@@ -338,13 +462,18 @@ def check_new(workspace, user, email, access):
     return email, access
 
 
-def send_new(workspace, request, email, access):
+def send_new(workspace, request, email, access, origin=", from the org chart", full_name="", instance_admin=False):
     """Invite the address checked by check_new(), inside the caller's transaction. An expired invitation to
-    it is removed first, as its job would. Plane's task mails the new one once the transaction commits."""
+    it is removed first, as its job would. Plane's task mails the new one once the transaction commits. With
+    instance_admin (checked by super_admin.check_ticked), whoever accepts it also becomes an instance admin."""
     WorkspaceMemberInvite.objects.filter(workspace=workspace, email__iexact=email).delete()
     new = WorkspaceMemberInvite.objects.create(
         workspace=workspace, email=email, role=access, token=token_for(email), created_by=request.user
     )
+    name(new, *split_name(full_name))
+    if instance_admin:
+        super_admin.mark(new)
+        origin += ", as a super user (an instance admin)"
     audit.record(
         workspace,
         request.user,
@@ -352,7 +481,7 @@ def send_new(workspace, request, email, access):
         SENT,
         "invitation",
         new.id,
-        f"Invited {email} to the workspace as {ACCESS[access]}, from the org chart",
+        f"Invited {email} to the workspace as {ACCESS[access]}{origin}",
         after={"id": new.id, "email": email, "role": ACCESS[access], "expires_at": expires_at(new)},
     )
     site = base_host(request=request, is_app=True)

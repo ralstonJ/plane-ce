@@ -89,7 +89,7 @@ class InstanceWorkSpaceEndpoint(BaseAPIView):
                 )
 
             if serializer.is_valid(raise_exception=True):
-                if refusal := teamos_workspaces.room():  # TEAMOS: no more workspaces than the installation may hold
+                if refusal := teamos_workspaces.room(request.data):  # TEAMOS: workspace limit, company answers
                     return refusal  # TEAMOS: with the reason
                 serializer.save(owner=request.user)
                 # Create Workspace member
@@ -99,7 +99,7 @@ class InstanceWorkSpaceEndpoint(BaseAPIView):
                     role=20,
                     company_role=request.data.get("company_role", ""),
                 )
-                teamos_workspaces.created(serializer.data["id"], request.user, in_god_mode=True)  # TEAMOS: audit trail
+                teamos_workspaces.created(serializer.data["id"], request.user, True, request.data)  # TEAMOS: audit
                 return Response(serializer.data, status=status.HTTP_201_CREATED)
             return Response(
                 [serializer.errors[error][0] for error in serializer.errors],

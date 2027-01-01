@@ -17,6 +17,7 @@ import {
 } from "@makeplane/propel/icons";
 import type { EUserProjectRoles, IPartialProject } from "@plane/types";
 import type { TNavigationItem } from "@/components/navigation/tab-navigation-root";
+import { TEAMOS_READS } from "@/teamos/components/permissions/refuses"; // TEAMOS: a member who only reads
 
 type UseNavigationItemsProps = {
   workspaceSlug: string;
@@ -56,7 +57,7 @@ export const useNavigationItems = ({
         name: "Cycles",
         href: `/${workspaceSlug}/projects/${projectId}/cycles`,
         icon: CyclesOutline,
-        access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
+        access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER, TEAMOS_READS], // TEAMOS: a member who only reads still sees them
         shouldRender: !!project?.cycle_view,
         sortOrder: 2,
       },
@@ -66,7 +67,7 @@ export const useNavigationItems = ({
         name: "Modules",
         href: `/${workspaceSlug}/projects/${projectId}/modules`,
         icon: ModuleOutline,
-        access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
+        access: [EUserPermissions.ADMIN, EUserPermissions.MEMBER, TEAMOS_READS], // TEAMOS: a member who only reads still sees them
         shouldRender: !!project?.module_view,
         sortOrder: 3,
       },

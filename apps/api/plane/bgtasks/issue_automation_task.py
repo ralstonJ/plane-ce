@@ -94,6 +94,11 @@ def close_old_issues():
     try:
         # Get all the projects whose close_in is greater than 0
         projects = Project.objects.filter(close_in__gt=0).select_related("default_state")
+        # TEAMOS: begin (a project's own cancelled state, not the first one of any project)
+        cancelled = {}
+        for state in State.objects.filter(project__in=projects, group="cancelled"):
+            cancelled.setdefault(state.project_id, state)
+        # TEAMOS: end
 
         for project in projects:
             project_id = project.id
@@ -121,7 +126,12 @@ def close_old_issues():
             # Check if Issues
             if issues:
                 if project.default_state is None:
-                    close_state = State.objects.filter(group="cancelled").first()
+                    # TEAMOS: begin (its own, and with none its work items stay as they are)
+                    # close_state = State.objects.filter(group="cancelled").first()
+                    close_state = cancelled.get(project_id)
+                    if close_state is None:
+                        continue
+                    # TEAMOS: end
                 else:
                     close_state = project.default_state
 

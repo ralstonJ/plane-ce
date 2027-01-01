@@ -6,7 +6,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
-import { expect, test } from "../fixtures";
+import { expect, isCurrentCompanyPage, openCompanyPage, test } from "../fixtures";
 import type { Company, CompanyPerson, Scenario, ScenarioPerson } from "../fixtures";
 
 const companies = join(import.meta.dirname, "..", "companies");
@@ -30,15 +30,12 @@ const holder = (scenario: Scenario, role: string | undefined) => scenario.people
 /** A day so many days from now, as a date field takes it. */
 const inDays = (n: number) => new Date(Date.now() + n * 24 * 3600 * 1000).toISOString().slice(0, 10);
 
-/** Opens People from Plane's sidebar. */
+/** Opens People from the nine-dot menu on Plane's top bar. */
 async function openPeople(page: Page, scenario: Scenario) {
   await page.goto(`/${scenario.slug}/teamos/`);
-  const item = page
-    .getByRole("link", { name: "People", exact: true })
-    .and(page.locator(`[href="/${scenario.slug}/teamos/people/"]`));
-  await item.click();
+  await openCompanyPage(page, "People");
   await expect(page).toHaveURL(new RegExp(`/${scenario.slug}/teamos/people/?$`));
-  await expect(item).toHaveAttribute("aria-current", "page");
+  expect(await isCurrentCompanyPage(page, "People")).toBe(true);
   await expect(page.getByRole("heading", { level: 1, name: "People" })).toBeVisible();
   return page.getByRole("region", { name: "People in the chart" });
 }
@@ -234,7 +231,7 @@ test("People, someone invited added before they join", async ({ scenario, signed
         await fetch(`/api/workspaces/${slug}/invitations/`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ emails: [{ email: address, role: 15 }] }),
+          body: JSON.stringify({ emails: [{ email: address, role: 15, first_name: "Invited" }] }),
         })
       ).status,
     { slug: scenario.slug, address: email }

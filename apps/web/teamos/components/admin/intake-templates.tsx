@@ -182,15 +182,9 @@ export function AdminIntakeTemplates({ workspaceSlug }: { workspaceSlug: string 
   return (
     <section aria-labelledby="admin-intake" className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex max-w-3xl flex-col gap-1">
-          <h2 id="admin-intake" className="text-body-md-medium text-primary">
-            Intake templates
-          </h2>
-          <p className="text-body-sm-regular text-secondary">
-            An intake template opens a record and its first task(s), from the &quot;New intake&quot; form on the Tasks
-            page.
-          </p>
-        </div>
+        <h2 id="admin-intake" className="text-body-md-medium text-primary">
+          Intake templates
+        </h2>
         {data.can_edit && (
           <Button
             variant="primary"

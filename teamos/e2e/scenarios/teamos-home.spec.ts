@@ -19,8 +19,9 @@ const KEYS = [
 ];
 
 /**
- * Each person of the company, as a member, an admin or a guest of its workspace: the TeamOS item in
- * Plane's sidebar opens the TeamOS home, which shows what our API says they may do there.
+ * Each person of the company, as a member, an admin or a guest of its workspace: Plane's sidebar has no
+ * TeamOS item, and the "TeamOS" at the start of a TeamOS page's breadcrumb opens the TeamOS home, which
+ * shows what our API says they may do there.
  */
 for (const key of KEYS) {
   test(`the TeamOS home, as ${key}`, async ({ scenario, signedIn }) => {
@@ -28,16 +29,13 @@ for (const key of KEYS) {
     const person = scenario.person(key);
     const page = await signedIn(key);
 
-    await page.goto(`/${scenario.slug}/`);
-    // Plane draws its sidebar twice: the one shown, and a "Sidebar peek view" copy kept hidden from
-    // assistive technology. The role locator finds only the one shown.
-    const item = page
-      .getByRole("link", { name: "TeamOS", exact: true })
-      .and(page.locator(`[href="/${scenario.slug}/teamos/"]`));
-    await expect(item).toBeVisible();
-    await item.click();
+    await page.goto(`/${scenario.slug}/teamos/notifications/`);
+    await expect(page.getByRole("link", { name: "Notifications" }).first()).toBeVisible();
+    await expect(page.locator(`[href="/${scenario.slug}/teamos/"]`).getByText("TeamOS", { exact: true })).toHaveCount(
+      1
+    );
+    await page.getByRole("link", { name: "TeamOS", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/${scenario.slug}/teamos/?$`));
-    await expect(item).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("heading", { level: 1, name: "TeamOS" })).toBeVisible();
 
     const access = page.locator("section", {

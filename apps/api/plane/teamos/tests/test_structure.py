@@ -432,3 +432,99 @@ class TestDepartmentsAndRoles:
         answer = client_for(company["hr"]).delete(URL + "roles/00000000-0000-0000-0000-000000000000/")
         assert answer.status_code == 404
         assert answer.json()["error"] == "This role does not exist, or it has been retired."
+
+
+@pytest.mark.django_db
+class TestDeactivatingARoleWithReports:
+    def deactivate(self, client, role):
+        return client.patch(URL + f"roles/{role.id}/", {"is_active": False}, format="json")
+
+    def test_refused_while_roles_or_people_report_to_it(self, company):
+        client = client_for(company["hr"])
+        head = company["head_role"]
+        Person.objects.filter(full_name="Hugo").update(reports_to_role=head)
+        refused = self.deactivate(client, head)
+        assert refused.status_code == 409
+        assert refused.json()["error"] == (
+            'Deactivate "Head of Claims" once nothing reports to it. "Handler", "HR Officer" report to it: choose '
+            'another role for it to report to, on this page; "Hugo" reports to it: choose another role for them, '
+            "on the People page."
+        )
+        assert Role.objects.get(id=head.id).deactivated_at is None
+
+        # Someone who has left no longer counts; once the roles are moved too, it is deactivated.
+        Person.objects.filter(full_name="Hugo").update(end_date=datetime.date(2021, 1, 1))
+        Role.objects.filter(reports_to_role=head).update(reports_to_role=None)
+        assert self.deactivate(client, head).status_code == 200
+        assert Role.objects.get(id=head.id).deactivated_at is not None
+
+    def test_nobody_new_reports_to_a_deactivated_role(self, company):
+        client = client_for(company["hr"])
+        head = company["head_role"]
+        Role.objects.filter(reports_to_role=head).update(reports_to_role=None)
+        assert self.deactivate(client, head).status_code == 200
+        refused = client.patch(
+            URL + f"roles/{company['handler_role'].id}/", {"reports_to_role_id": str(head.id)}, format="json"
+        )
+        assert refused.status_code == 409
+        assert refused.json()["error"] == (
+            'The role "Head of Claims" is deactivated: nobody new reports to it. Choose another role, or reactivate '
+            "it on the Structure page."
+        )
+        with pytest.raises(RuleError):
+            RoleMap.load(company["ws"].id, datetime.date.today()).check_person_reports_to(
+                company["handler_role"].id, head.id
+            )
+
+
+@pytest.mark.django_db
+class TestMovingARole:
+    """Structure's chart moves a role under another (drag and drop, or its side panel): PATCH its reports_to_role_id.
+    The roles under it keep reporting to it, so they move with it."""
+
+    def move(self, company, role, to, who="hr"):
+        body = {"reports_to_role_id": str(to.id) if to else None}
+        return client_for(company[who]).patch(URL + f"roles/{role.id}/", body, format="json")
+
+    @pytest.fixture
+    def senior(self, company):
+        """A middle level, and a Senior Handler on it whom the Handler reports to."""
+        middle = Level.objects.create(workspace=company["ws"], name="Senior", rank=2)
+        company["staff"].rank = 3
+        company["staff"].save()
+        senior = Role.objects.create(
+            workspace=company["ws"],
+            department=company["claims"],
+            level=middle,
+            name="Senior Handler",
+            reports_to_role=company["head_role"],
+        )
+        Role.objects.filter(id=company["handler_role"].id).update(reports_to_role=senior)
+        return senior
+
+    def test_the_roles_under_it_move_with_it(self, company, senior):
+        people_head = Role.objects.create(
+            workspace=company["ws"], department=company["people_dept"], level=company["top"], name="Head of People"
+        )
+        answer = self.move(company, senior, people_head)
+        assert answer.status_code == 200, answer.json()
+        assert Role.objects.get(id=senior.id).reports_to_role_id == people_head.id
+        assert Role.objects.get(id=company["handler_role"].id).reports_to_role_id == senior.id
+        assert Audit.objects.filter(action="role_changed").order_by("created_at").last().summary == (
+            'Changed the role "Senior Handler": reports to role'
+        )
+
+    def test_to_the_top(self, company, senior):
+        assert self.move(company, senior, None).status_code == 200
+        assert Role.objects.get(id=senior.id).reports_to_role_id is None
+
+    def test_never_under_itself_or_a_role_below_it(self, company, senior):
+        below = self.move(company, senior, company["handler_role"])
+        assert below.status_code == 409
+        assert below.json()["error"] == 'A role cannot report to a role below it: "Handler" reports to it.'
+        assert Role.objects.get(id=senior.id).reports_to_role_id == company["head_role"].id
+
+    def test_only_the_instance_admin(self, company, senior):
+        refused = self.move(company, senior, None, who="admin")
+        assert refused.status_code == 403
+        assert Role.objects.get(id=senior.id).reports_to_role_id == company["head_role"].id

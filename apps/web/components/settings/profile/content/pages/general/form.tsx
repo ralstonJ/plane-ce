@@ -31,6 +31,7 @@ import { useInstance } from "@/hooks/store/use-instance";
 import { useUser, useUserProfile } from "@/hooks/store/user";
 // utils
 import { validatePersonName, validateOptionalPersonName, validateDisplayName } from "@plane/utils";
+import { TEAMOS_NAME_LOCKED, useTeamosNamesLocked } from "@/teamos/components/profile/names-locked"; // TEAMOS: ADR 0024
 
 type TUserProfileForm = {
   avatar_url: string;
@@ -86,6 +87,7 @@ export const GeneralProfileSettingsForm = observer(function GeneralProfileSettin
   const userCover = watch("cover_image_url");
   // store hooks
   const { data: currentUser, updateCurrentUser } = useUser();
+  const teamosNamesLocked = useTeamosNamesLocked(); // TEAMOS: names come from the org chart (ADR 0024)
   const { updateUserProfile } = useUserProfile();
   const { config } = useInstance();
 
@@ -274,6 +276,8 @@ export const GeneralProfileSettingsForm = observer(function GeneralProfileSettin
                   onChange={onChange}
                   ref={ref}
                   error={errors.first_name?.message}
+                  disabled={teamosNamesLocked} // TEAMOS: the org chart's, changed under People (ADR 0024)
+                  hint={teamosNamesLocked ? TEAMOS_NAME_LOCKED : undefined} // TEAMOS: why it cannot be changed
                   placeholder="Enter your first name"
                   maxLength={50}
                   autoComplete="on"
@@ -298,6 +302,7 @@ export const GeneralProfileSettingsForm = observer(function GeneralProfileSettin
                   onChange={onChange}
                   ref={ref}
                   error={errors.last_name?.message}
+                  disabled={teamosNamesLocked} // TEAMOS: the org chart's, changed under People (ADR 0024)
                   placeholder="Enter your last name"
                   maxLength={50}
                   autoComplete="on"

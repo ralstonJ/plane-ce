@@ -12,6 +12,7 @@ from dateutil.relativedelta import relativedelta
 from django.db.models import (
     Case,
     Count,
+    Exists,  # TEAMOS: the profile's figures
     F,
     Func,
     IntegerField,
@@ -43,6 +44,7 @@ from plane.db.models import (
     CycleIssue,
     Issue,
     IssueActivity,
+    IssueAssignee,  # TEAMOS: the profile's figures
     FileAsset,
     IssueLink,
     IssueSubscriber,
@@ -310,83 +312,44 @@ class WorkspaceUserProfileEndpoint(BaseAPIView):
         user_data = target_workspace_member.member
         projects = []
         if requesting_workspace_member.role >= 15:
+            # TEAMOS: begin (each work item counted once, and no deleted one: one query on the work items, where
+            # Plane counted them through joins that repeated each for every assignee)
             # Per project, the caller sees the counts of the issues they can view (the _visible_issues_q rule):
             # guests only their own issues unless the project enables guest_view_all_features.
-            caller_role = ProjectMember.objects.filter(
-                project_id=OuterRef("pk"), member=request.user, is_active=True
-            ).values("role")[:1]
-            visible = (
-                Q(caller_role__gt=ROLE.GUEST.value)
-                | Q(guest_view_all_features=True)
-                | Q(project_issue__created_by=request.user)
+            assigned = IssueAssignee.objects.filter(
+                issue_id=OuterRef("pk"), assignee_id=user_id, deleted_at__isnull=True
             )
-            projects = (
-                Project.objects.filter(
+            counts = {
+                row["project_id"]: row
+                for row in Issue.issue_objects.filter(_visible_issues_q(request.user), workspace__slug=slug)
+                .annotate(theirs=Exists(assigned))
+                .filter(Q(created_by_id=user_id) | Q(theirs=True))
+                .order_by()
+                .values("project_id")
+                .annotate(
+                    created_issues=Count("id", distinct=True, filter=Q(created_by_id=user_id)),
+                    assigned_issues=Count("id", distinct=True, filter=Q(theirs=True)),
+                    completed_issues=Count("id", distinct=True, filter=Q(theirs=True, completed_at__isnull=False)),
+                    pending_issues=Count(
+                        "id",
+                        distinct=True,
+                        filter=Q(theirs=True, state__group__in=["backlog", "unstarted", "started"]),
+                    ),
+                )
+            }
+            kinds = ("created_issues", "assigned_issues", "completed_issues", "pending_issues")
+            projects = [
+                {**project, **{kind: counts.get(project["id"], {}).get(kind, 0) for kind in kinds}}
+                for project in Project.objects.filter(
                     workspace__slug=slug,
                     project_projectmember__member=request.user,
                     project_projectmember__is_active=True,
                     archived_at__isnull=True,
                 )
-                .annotate(caller_role=Subquery(caller_role))
-                .annotate(
-                    created_issues=Count(
-                        "project_issue",
-                        filter=Q(
-                            project_issue__created_by_id=user_id,
-                            project_issue__archived_at__isnull=True,
-                            project_issue__is_draft=False,
-                        )
-                        & visible,
-                    )
-                )
-                .annotate(
-                    assigned_issues=Count(
-                        "project_issue",
-                        filter=Q(
-                            project_issue__assignees__in=[user_id],
-                            project_issue__archived_at__isnull=True,
-                            project_issue__is_draft=False,
-                        )
-                        & visible,
-                    )
-                )
-                .annotate(
-                    completed_issues=Count(
-                        "project_issue",
-                        filter=Q(
-                            project_issue__completed_at__isnull=False,
-                            project_issue__assignees__in=[user_id],
-                            project_issue__archived_at__isnull=True,
-                            project_issue__is_draft=False,
-                        )
-                        & visible,
-                    )
-                )
-                .annotate(
-                    pending_issues=Count(
-                        "project_issue",
-                        filter=Q(
-                            project_issue__state__group__in=[
-                                "backlog",
-                                "unstarted",
-                                "started",
-                            ],
-                            project_issue__assignees__in=[user_id],
-                            project_issue__archived_at__isnull=True,
-                            project_issue__is_draft=False,
-                        )
-                        & visible,
-                    )
-                )
-                .values(
-                    "id",
-                    "logo_props",
-                    "created_issues",
-                    "assigned_issues",
-                    "completed_issues",
-                    "pending_issues",
-                )
-            )
+                .distinct()
+                .values("id", "logo_props")
+            ]
+            # TEAMOS: end
 
         return Response(
             {

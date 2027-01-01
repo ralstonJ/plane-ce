@@ -18,6 +18,7 @@ import { useInstance } from "@/hooks/store";
 import type { Route } from "./+types/page";
 // local
 import { InstanceEmailForm } from "./email-config-form";
+import { TeamosEmailSettings } from "@/teamos/components/email-settings"; // TEAMOS: SMTP or Microsoft 365 (Graph)
 
 const InstanceEmailPage = observer(function InstanceEmailPage(_props: Route.ComponentProps) {
   // store
@@ -89,8 +90,14 @@ const InstanceEmailPage = observer(function InstanceEmailPage(_props: Route.Comp
       {isSMTPEnabled && !isLoading && (
         <>
           {formattedConfig ? (
-            <InstanceEmailForm config={formattedConfig} />
+            // TEAMOS: begin (a choice of SMTP, Plane's form, or Microsoft 365 through Microsoft Graph)
+            // <InstanceEmailForm config={formattedConfig} />
+            <TeamosEmailSettings
+              config={formattedConfig}
+              smtpForm={(config) => <InstanceEmailForm config={config} />}
+            />
           ) : (
+            // TEAMOS: end
             <Skeleton className="space-y-10">
               <Skeleton.Item height="50px" width="75%" />
               <Skeleton.Item height="50px" width="75%" />

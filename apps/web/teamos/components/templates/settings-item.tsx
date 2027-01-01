@@ -4,16 +4,16 @@
  */
 
 /**
- * "Templates" and "Hooks" in Plane's project settings menu, under Work structure after Labels: a marked line in
- * apps/web/components/settings/project/sidebar/item-categories.tsx renders this in every category, and it shows
- * only in that one. Hooks shows only to an admin of the project (Plane counts an admin of the workspace who is in
- * the project as one), who alone may open it.
+ * "Templates", "Hooks" and "Import from Linear" in Plane's project settings menu, under Work structure after
+ * Labels: a marked line in apps/web/components/settings/project/sidebar/item-categories.tsx renders this in every
+ * category, and it shows only in that one. Hooks and Import from Linear show only to an admin of the project
+ * (Plane counts an admin of the workspace who is in the project as one), who alone may open them.
  */
 
 import { observer } from "mobx-react";
 import { usePathname } from "next/navigation";
 import { useParams } from "react-router";
-import { TemplatesOutline, WebhooksOutline } from "@makeplane/propel/icons";
+import { ImportsOutline, TemplatesOutline, WebhooksOutline } from "@makeplane/propel/icons";
 import { EUserPermissionsLevel, PROJECT_SETTINGS_CATEGORY } from "@plane/constants";
 import { EUserProjectRoles } from "@plane/types";
 import { SettingsSidebarItem } from "@/components/settings/sidebar/item";
@@ -48,6 +48,15 @@ export const TeamosProjectSettingsItems = observer(function TeamosProjectSetting
           isActive={pathname.startsWith(`${base}/hooks/`)}
           icon={WebhooksOutline}
           label="Hooks"
+        />
+      )}
+      {admin && (
+        <SettingsSidebarItem
+          as="link"
+          href={`${base}/linear/`}
+          isActive={pathname.startsWith(`${base}/linear/`)}
+          icon={ImportsOutline}
+          label="Import from Linear"
         />
       )}
     </>

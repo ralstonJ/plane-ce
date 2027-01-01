@@ -22,6 +22,7 @@ import useSWR from "swr";
 import { useWorkspaceNotifications } from "@/hooks/store/notifications";
 // local imports
 import { StarUsOnGitHubLink } from "@/app/(all)/[workspaceSlug]/(projects)/star-us-link";
+import { TeamosPagesMenu } from "@/teamos/components/pages-menu"; // TEAMOS: the company's pages, in a menu
 
 export const TopNavigationRoot = observer(function TopNavigationRoot() {
   const { t } = useTranslation();
@@ -93,6 +94,7 @@ export const TopNavigationRoot = observer(function TopNavigationRoot() {
         </Tooltip>
         <HelpMenuRoot />
         <StarUsOnGitHubLink />
+        <TeamosPagesMenu /* TEAMOS: KPIs, People and Org structure, behind a nine-dot button */ />
         <UserMenuRoot />
       </div>
     </div>

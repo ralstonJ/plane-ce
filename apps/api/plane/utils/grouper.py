@@ -46,6 +46,12 @@ def issue_queryset_grouper(
         if group_key in GROUP_FILTER_MAPPER:
             queryset = queryset.filter(GROUP_FILTER_MAPPER[group_key])
 
+    # TEAMOS: begin (the calendar's groups by any date: teamos_day_<date>)
+    from plane.teamos.calendar_days import with_day
+
+    queryset = with_day(queryset, group_by)
+    # TEAMOS: end
+
     issue_assignee_subquery = Subquery(
         IssueAssignee.objects.filter(
             issue_id=OuterRef("pk"),
@@ -138,6 +144,12 @@ def issue_on_results(
         original_list.append(sub_group_by)
 
     required_fields.extend(original_list)
+    # TEAMOS: begin (the calendar's groups by any date: each work item says its day)
+    from plane.teamos.calendar_days import is_name
+
+    if is_name(group_by):
+        required_fields.append(group_by)
+    # TEAMOS: end
     return list(issues.values(*required_fields))
 
 
@@ -215,5 +227,12 @@ def issue_group_values(
             return list(queryset.filter(project_id=project_id))
         else:
             return list(queryset)
+
+    # TEAMOS: begin (the calendar's groups by any date: teamos_day_<date>)
+    from plane.teamos.calendar_days import days, is_name
+
+    if is_name(field):
+        return days(queryset.filter(project_id=project_id) if project_id else queryset, field)
+    # TEAMOS: end
 
     return []

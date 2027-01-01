@@ -7,6 +7,7 @@ fields, the default, and the audit trail."""
 import pytest
 
 from plane.db.models import Project, State
+from plane.teamos import work_item_templates, workspace_settings
 from plane.teamos.models import Audit, Field, FieldOption, WorkItemTemplate
 
 from .harbour import client_for
@@ -112,6 +113,15 @@ class TestAdding:
             "Only an admin of the Claims project, or of the workspace, adds, changes and removes its templates."
         )
 
+    def test_a_project_admin_who_only_reads_the_workspace_may_not(self, claims, monkeypatch):
+        """While members only read, a member of the workspace does so also as an admin of a project."""
+        monkeypatch.setattr(workspace_settings, "MEMBERS_ONLY_READ", True)
+        answer = add(claims)
+        assert answer.status_code == 403
+        assert answer.json()["error"] == work_item_templates.READS_ONLY
+        assert not WorkItemTemplate.objects.exists()
+        assert client_for(claims["head"]).get(url(claims)).json()["can_edit"] is False
+
     @pytest.mark.parametrize(
         ("change", "reason"),
         [
@@ -135,6 +145,15 @@ class TestAdding:
         assert answer.status_code == 400
         assert answer.json()["error"] == reason
         assert not WorkItemTemplate.objects.exists()
+
+    def test_it_holds_forty_fields_and_no_more(self, claims):
+        fields = [{"label": f"Line {n}", "type": "text"} for n in range(1, 42)]
+        answer = add(claims, title=None, fields=fields)
+        assert answer.status_code == 400
+        assert answer.json()["error"] == "A template has at most 40 fields."
+        answer = add(claims, title=None, fields=fields[:40])
+        assert answer.status_code == 201
+        assert [f["label"] for f in answer.json()["fields"]] == [f["label"] for f in fields[:40]]
 
     def test_a_field_whose_label_is_taken_by_another_type_is_refused(self, claims):
         add(claims)

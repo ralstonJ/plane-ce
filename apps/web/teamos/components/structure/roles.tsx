@@ -13,7 +13,7 @@ import { SelectField } from "@makeplane/propel/components/select-field";
 import { useTeamosStructure } from "@/teamos/hooks/use-teamos";
 import type { TTeamosRole, TTeamosStructure } from "@/teamos/types";
 import { RowActions, StructureDialog, StructureTable, cell, levelWords, useStructureChange } from "./common";
-import { RoleLines } from "./role-lines";
+import { RoleChart } from "./role-chart";
 
 const NONE = "none";
 
@@ -47,15 +47,9 @@ export const StructureRoles = observer(function StructureRoles({
   return (
     <section aria-labelledby="structure-roles" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-col gap-1">
-          <h2 id="structure-roles" className="text-body-md-medium text-primary">
-            Roles
-          </h2>
-          <p className="text-body-sm-regular text-secondary">
-            A role is a job title in one department, on one {words.level}, reporting to a role on a higher {words.level}
-            .
-          </p>
-        </div>
+        <h2 id="structure-roles" className="text-body-md-medium text-primary">
+          Roles
+        </h2>
         {canEdit && (
           <div className="flex items-center gap-2">
             {!ready && (
@@ -90,19 +84,10 @@ export const StructureRoles = observer(function StructureRoles({
           />
         ))}
       </div>
-      {view === "lines" && <RoleLines workspaceSlug={workspaceSlug} structure={structure} />}
+      {view === "lines" && <RoleChart workspaceSlug={workspaceSlug} structure={structure} />}
       {view === "list" && (
         <StructureTable
-          head={[
-            "Role",
-            "Department",
-            words.Level,
-            "Reports to",
-            "Members",
-            "Held by",
-            "Acting holder",
-            ...(canEdit ? [""] : []),
-          ]}
+          head={["Role", "Department", words.Level, "Reports to", "Members", "Acting holder", ...(canEdit ? [""] : [])]}
           empty="No roles yet."
         >
           {roles.map((role) => (
@@ -121,13 +106,6 @@ export const StructureRoles = observer(function StructureRoles({
               <td className={cell}>{levelName(role.level_id)}</td>
               <td className={cell}>{roleName(role.reports_to_role_id) ?? "No one"}</td>
               <td className={cell}>{role.member_count}</td>
-              <td className={cell}>
-                {role.holders.length ? (
-                  role.holders.map((person) => person.full_name).join(", ")
-                ) : (
-                  <span className="text-tertiary">Vacant</span>
-                )}
-              </td>
               <td className={cell}>{role.acting_person?.full_name ?? "—"}</td>
               {canEdit && (
                 <td className={cell}>
@@ -237,7 +215,13 @@ function RoleDialog({
   const levelName = (levelId: string) => structure.levels.find((level) => level.id === levelId)?.name ?? "";
   const words = levelWords(structure.terms);
   const departmentName = (id: string) => structure.departments.find((d) => d.id === id)?.name ?? "";
-  const above = structure.roles.filter((r) => rank(r.level_id) < rank(form.level) && r.id !== existing?.id);
+  // Nobody new reports to a deactivated role; one it already reports to stays listed.
+  const above = structure.roles.filter(
+    (r) =>
+      rank(r.level_id) < rank(form.level) &&
+      r.id !== existing?.id &&
+      (r.is_active || r.id === existing?.reports_to_role_id)
+  );
   const set = (part: Partial<TRoleForm>) => setForm((now) => ({ ...now, ...part }));
   const leadsNow = !!existing && existing.is_lead && existing.department_id === form.department;
 

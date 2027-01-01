@@ -361,6 +361,36 @@ def rename_label(task_type, name):
     label.save(update_fields=["name", "updated_at"])
 
 
+def save_transitions(access, task_type, transitions):
+    """The type's transitions as asked, changing only what changed: a transition kept (the same type to follow, on
+    the same trigger and answer) keeps its row, which the tasks it made point at (Task.transition), so a saved type
+    does not make the rules think those follow-ups were never made."""
+    current = {
+        (row.to_type_id, row.trigger, row.when_option_id): row
+        for row in TaskTypeTransition.objects.filter(from_type=task_type)
+    }
+    wanted = []
+    for position, (to_type, trigger, option) in enumerate(transitions):
+        key = (to_type.id, trigger, option.id if option else None)
+        wanted.append(key)
+        row = current.get(key)
+        if row is None:
+            TaskTypeTransition.objects.create(
+                workspace=access.workspace,
+                from_type=task_type,
+                to_type=task_type if to_type.id == task_type.id else to_type,
+                trigger=trigger,
+                when_option=option,
+                position=position,
+            )
+        elif row.position != position:
+            row.position = position
+            row.save(update_fields=["position", "updated_at"])
+    gone = [row.id for key, row in current.items() if key not in wanted]
+    if gone:
+        TaskTypeTransition.objects.filter(id__in=gone).delete()
+
+
 def save(access, task_type, values):
     if task_type.pk is not None:
         rename_label(task_type, values["name"])
@@ -375,16 +405,7 @@ def save(access, task_type, values):
             task_type=task_type, field=field, required=required, position=position
         ),
     )
-    TaskTypeTransition.objects.filter(from_type=task_type).delete()
-    for position, (to_type, trigger, option) in enumerate(values["transitions"]):
-        TaskTypeTransition.objects.create(
-            workspace=access.workspace,
-            from_type=task_type,
-            to_type=task_type if to_type.id == task_type.id else to_type,
-            trigger=trigger,
-            when_option=option,
-            position=position,
-        )
+    save_transitions(access, task_type, values["transitions"])
     kept = []
     for schedule_id, fields in values["schedules"]:
         schedule = task_type.schedules.filter(id=uuid_of(schedule_id)).first() if schedule_id else None

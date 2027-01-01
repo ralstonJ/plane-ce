@@ -88,6 +88,21 @@ def company(db, create_user):  # noqa: F811 (the fixture imported above)
     }
 
 
+def add_colleague(company, name="june"):
+    """A second HR officer: a member of the workspace who is in the org chart, is no admin and has no goals."""
+    someone = user(name)
+    WorkspaceMember.objects.create(workspace=company["ws"], member=someone, role=15)
+    Person.objects.create(
+        workspace=company["ws"],
+        full_name=name.title(),
+        email=f"{name}@example.com",
+        role=company["officer"],
+        user=someone,
+        start_date=LONG_AGO,
+    )
+    return someone
+
+
 @pytest.fixture
 def claims(company):
     """The Claims project of Harbour: Lena (head) is its admin, Hugo (handler) a member, Harper (hr) a guest."""

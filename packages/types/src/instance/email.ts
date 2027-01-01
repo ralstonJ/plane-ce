@@ -12,4 +12,11 @@ export type TInstanceEmailConfigurationKeys =
   | "EMAIL_USE_TLS"
   | "EMAIL_USE_SSL"
   | "EMAIL_FROM"
-  | "ENABLE_SMTP";
+  | "ENABLE_SMTP"
+  // TEAMOS: begin (Microsoft 365 through Microsoft Graph, beside SMTP)
+  | "EMAIL_PROVIDER"
+  | "GRAPH_TENANT_ID"
+  | "GRAPH_CLIENT_ID"
+  | "GRAPH_CLIENT_SECRET"
+  | "GRAPH_SECRET_EXPIRES_ON";
+// TEAMOS: end

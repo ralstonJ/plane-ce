@@ -1,6 +1,6 @@
 # 0008. Sign up by invitation only, sign in by a unique code
 
-- Status: Accepted
+- Status: Accepted; "no password in the web app" superseded by [0019](0019-passwords-in-the-web-app-too.md)
 - Date: 2026-12-12
 
 ## Context

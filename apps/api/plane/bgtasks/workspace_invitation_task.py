@@ -27,10 +27,15 @@ def workspace_invitation(email, workspace_id, token, current_site, inviter):
         workspace = Workspace.objects.get(pk=workspace_id)
         workspace_member_invite = WorkspaceMemberInvite.objects.get(token=token, email=email)
 
+        # TEAMOS: begin (the link is a token and nothing else, kept only as its hash: ADR 0022)
+        from plane.teamos import invite_links as teamos_invite_links
+
         # Relative link
-        relative_link = (
-            f"/workspace-invitations/?invitation_id={workspace_member_invite.id}&slug={workspace.slug}&token={token}"  # noqa: E501
-        )
+        # relative_link = (
+        #     f"/workspace-invitations/?invitation_id={workspace_member_invite.id}&slug={workspace.slug}&token={token}"  # noqa: E501
+        # )
+        relative_link = teamos_invite_links.new_path(workspace_member_invite)
+        # TEAMOS: end
 
         # The complete url including the domain
         abs_url = str(current_site) + relative_link
@@ -46,7 +51,7 @@ def workspace_invitation(email, workspace_id, token, current_site, inviter):
         ) = get_email_configuration()
 
         # Subject of the email
-        subject = f"{user.first_name or user.display_name or user.email} has invited you to join them in {workspace.name} on Plane"  # noqa: E501
+        subject = f"{user.first_name or user.display_name or user.email} has invited you to join them in {workspace.name} on TeamOS"  # noqa: E501
 
         context = {
             "email": email,
@@ -59,8 +64,10 @@ def workspace_invitation(email, workspace_id, token, current_site, inviter):
 
         text_content = generate_plain_text_from_html(html_content)
 
-        workspace_member_invite.message = text_content
-        workspace_member_invite.save()
+        # TEAMOS: begin (the email's text holds the link, which is kept nowhere but in the email)
+        # workspace_member_invite.message = text_content
+        # workspace_member_invite.save()
+        # TEAMOS: end
 
         connection = get_connection(
             host=EMAIL_HOST,

@@ -6,9 +6,10 @@ giving a member one.
 
 Every member of the workspace reads them. The super user (the instance admin) and the workspace's admins give a
 member a role, or change it (AXX-92): a member who is not in the chart yet joins it today in that role, following
-the role map; one who is moves to it today. Their own reporting line, start dates and planned moves stay the
-instance admin's, on the People page. A deactivated role is given to nobody new. Each change writes the person's
-history row (with who made it) and its audit row, as the People page does.
+the role map; one who is moves to it today. On the People page they also change who someone reports to and
+their manager (ADR 0020); start dates and planned moves stay the instance admin's. A deactivated role is given
+to nobody new. Each change writes the person's history row (with who made it) and its audit row, as the People
+page does.
 """
 
 from django.db import transaction

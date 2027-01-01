@@ -3,12 +3,12 @@
 # See the LICENSE file for details.
 
 # Python imports
-from datetime import datetime
+# from datetime import datetime  # TEAMOS: unused, the token is TeamOS's (token_for)
 
-import jwt
+# import jwt  # TEAMOS: unused, the token is TeamOS's (token_for)
 
 # Django imports
-from django.conf import settings
+# from django.conf import settings  # TEAMOS: unused, the token is TeamOS's (token_for)
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.utils import timezone
@@ -32,6 +32,7 @@ from plane.utils.cache import invalidate_cache, invalidate_cache_directly
 from plane.utils.host import base_host
 from plane.teamos import invitations as teamos_invitations  # TEAMOS: invitations expire after 7 days
 from plane.teamos import members as teamos_members  # TEAMOS: only the super user invites an admin
+from plane.teamos import super_admin as teamos_super_admin  # TEAMOS: only the super admin invites an instance admin
 from .. import BaseViewSet
 
 
@@ -69,14 +70,17 @@ class WorkspaceInvitationsViewset(BaseViewSet):
 
         # Get the workspace object
         workspace = Workspace.objects.get(slug=slug)
-        # TEAMOS: begin (only the super user invites an admin; an address already in or invited is named, nothing sent)
+        # TEAMOS: begin (only the super user invites an admin; an address already in or invited is named, nothing sent; each needs a name)
         if refusal := teamos_members.refuse_admin_invite(
             request.user, [e.get("role", 5) for e in emails if isinstance(e, dict)]
         ):
             return refusal
+        if refusal := teamos_super_admin.refuse_invite(request.user, emails):
+            return refusal
         if refusal := teamos_invitations.refuse_taken(workspace, emails):
             return refusal
-        teamos_invitations.clear_expired(workspace, emails)
+        if refusal := teamos_invitations.refuse_unnamed(emails):
+            return refusal
         # TEAMOS: end
 
         # Check if user is already a member of workspace
@@ -103,11 +107,14 @@ class WorkspaceInvitationsViewset(BaseViewSet):
                     WorkspaceMemberInvite(
                         email=email.get("email").strip().lower(),
                         workspace_id=workspace.id,
-                        token=jwt.encode(
-                            {"email": email, "timestamp": datetime.now().timestamp()},
-                            settings.SECRET_KEY,
-                            algorithm="HS256",
-                        ),
+                        # TEAMOS: begin (only the address in the token: the whole row overflows the column)
+                        # token=jwt.encode(
+                        #     {"email": email, "timestamp": datetime.now().timestamp()},
+                        #     settings.SECRET_KEY,
+                        #     algorithm="HS256",
+                        # ),
+                        token=teamos_invitations.token_for(email.get("email").strip().lower()),
+                        # TEAMOS: end
                         role=email.get("role", 5),
                         created_by=request.user,
                     )
@@ -119,10 +126,13 @@ class WorkspaceInvitationsViewset(BaseViewSet):
                     },
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+        teamos_invitations.clear_expired(workspace, emails)  # TEAMOS: past Plane's checks, so a refusal keeps them
         # Create workspace member invite
         workspace_invitations = WorkspaceMemberInvite.objects.bulk_create(
             workspace_invitations, batch_size=10, ignore_conflicts=True
         )
+        teamos_invitations.keep_names(workspace, emails)  # TEAMOS: the name typed for each, for its account (ADR 0022)
+        teamos_super_admin.keep_invites(workspace, emails)  # TEAMOS: those that invite an instance admin (ADR 0023)
 
         current_site = base_host(request=request, is_app=True)
 
@@ -167,6 +177,7 @@ class WorkspaceInvitationsViewset(BaseViewSet):
     def destroy(self, request, slug, pk):
         workspace_member_invite = WorkspaceMemberInvite.objects.get(pk=pk, workspace__slug=slug)
         workspace_member_invite.delete()
+        teamos_invitations.withdrawn(request.user, workspace_member_invite)  # TEAMOS: cancelling is logged
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -335,6 +346,7 @@ class UserWorkspaceInvitationsViewSet(BaseViewSet):
             ignore_conflicts=True,
         )
 
+        teamos_super_admin.grant_all(request.user, workspace_invitations)  # TEAMOS: a super user's (ADR 0023)
         # Delete joined workspace invites
         workspace_invitations.delete()
 

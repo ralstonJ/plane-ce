@@ -59,6 +59,7 @@ export function PersonLine({ workspaceSlug, person }: { workspaceSlug: string; p
 /** What a list or a profile says about someone who is not in the chart today. */
 export function StatusBadge({ person }: { person: TTeamosPerson }) {
   const day = (date: string | null) => (date ? (renderFormattedDate(date) ?? date) : "");
+  if (person.status === "invited") return <Badge variant="neutral" size="sm" label="Invited, not joined yet" />;
   if (person.status === "upcoming")
     return <Badge variant="neutral" size="sm" label={`Starts ${day(person.start_date)}`} />;
   if (person.status === "left") return <Badge variant="neutral" size="sm" label={`Left ${day(person.end_date)}`} />;

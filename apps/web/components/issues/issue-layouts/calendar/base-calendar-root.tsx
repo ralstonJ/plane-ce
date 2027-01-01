@@ -19,6 +19,8 @@ import { useIssues } from "@/hooks/store/use-issues";
 import { useUserPermissions } from "@/hooks/store/user";
 import { useIssueStoreType } from "@/hooks/use-issue-layout-store";
 import { useIssuesActions } from "@/hooks/use-issues-actions";
+import { teamosCalendarDay } from "@/teamos/components/work-items/calendar-day"; // TEAMOS: any date
+import { useTeamosCalendar, withTeamosCalendar } from "@/teamos/components/work-items/calendar-dates"; // TEAMOS: any date
 // types
 import type { IQuickActionProps } from "../list/list-view-types";
 import { CalendarChart } from "./calendar";
@@ -87,6 +89,10 @@ export const BaseCalendarRoot = observer(function BaseCalendarRoot(props: IBaseC
 
   const layout = displayFilters?.calendar?.layout ?? "month";
   const { startDate, endDate } = issueCalendarView.getStartAndEndDate(layout) ?? {};
+  // TEAMOS: begin (the date the calendar shows the work items by)
+  const teamosDate = teamosCalendarDay(displayFilters);
+  const teamosCalendar = useTeamosCalendar({ issues, issueMap, groupedIssueIds, displayFilters, updateFilters });
+  // TEAMOS: end
 
   useEffect(() => {
     if (startDate && endDate && layout) {
@@ -97,12 +103,18 @@ export const BaseCalendarRoot = observer(function BaseCalendarRoot(props: IBaseC
           perPageCount: layout === "month" ? 4 : 30,
           before: endDate,
           after: startDate,
-          groupedBy: EIssueGroupByToServerOptions["target_date"],
+          // TEAMOS: begin (the date the calendar shows)
+          // groupedBy: EIssueGroupByToServerOptions["target_date"],
+          groupedBy: teamosDate as (typeof EIssueGroupByToServerOptions)["target_date"],
+          // TEAMOS: end
         },
         viewId
       );
     }
-  }, [fetchIssues, storeType, startDate, endDate, layout, viewId]);
+    // TEAMOS: begin (asked for again when another date is chosen)
+    // }, [fetchIssues, storeType, startDate, endDate, layout, viewId]);
+  }, [fetchIssues, storeType, startDate, endDate, layout, viewId, teamosDate, teamosCalendar.round]);
+  // TEAMOS: end
 
   const handleDragAndDrop = async (
     issueId: string | undefined,
@@ -111,6 +123,7 @@ export const BaseCalendarRoot = observer(function BaseCalendarRoot(props: IBaseC
     destinationDate: string | undefined
   ) => {
     if (!issueId || !destinationDate || !sourceDate || !issueProjectId) return;
+    if (teamosCalendar.move) return teamosCalendar.move(issueId, sourceDate, destinationDate); // TEAMOS: any date
 
     await handleDragDrop(
       issueId,
@@ -137,11 +150,13 @@ export const BaseCalendarRoot = observer(function BaseCalendarRoot(props: IBaseC
 
   const getPaginationData = useCallback(
     (groupId: string | undefined) => issues?.getPaginationData(groupId, undefined),
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- TEAMOS: Plane's own line, which the commit's lint check refuses
     [issues?.getPaginationData]
   );
 
   const getGroupIssueCount = useCallback(
     (groupId: string | undefined) => issues?.getGroupIssueCount(groupId, undefined, false),
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- TEAMOS: Plane's own line, which the commit's lint check refuses
     [issues?.getGroupIssueCount]
   );
 
@@ -155,7 +170,11 @@ export const BaseCalendarRoot = observer(function BaseCalendarRoot(props: IBaseC
     [canEditPropertiesBasedOnProject, enableInlineEditing, isEditingAllowed]
   );
 
-  return (
+  // TEAMOS: begin (the calendar's parts ask which date it shows)
+  // return (
+  return withTeamosCalendar(
+    teamosCalendar,
+    // TEAMOS: end
     <>
       <div className="h-full w-full overflow-hidden bg-surface-1 pt-4">
         <CalendarChart
@@ -183,7 +202,10 @@ export const BaseCalendarRoot = observer(function BaseCalendarRoot(props: IBaseC
           getPaginationData={getPaginationData}
           getGroupIssueCount={getGroupIssueCount}
           addIssuesToView={addIssuesToView}
-          quickAddCallback={quickAddIssue}
+          // TEAMOS: begin (with the reason when it is refused)
+          // quickAddCallback={quickAddIssue}
+          quickAddCallback={teamosCalendar.quickAdd(quickAddIssue)}
+          // TEAMOS: end
           readOnly={isCompletedCycle}
           updateFilters={updateFilters}
           handleDragAndDrop={handleDragAndDrop}

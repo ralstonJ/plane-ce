@@ -127,10 +127,18 @@ test("An admin adds a hook in Plane's project settings and reads its delivery lo
     await expect(row.getByText("Refused")).toBeVisible();
     await row.getByRole("link", { name: "Monitoring" }).click();
     await expect(admin.getByRole("heading", { name: "Monitoring" })).toBeVisible();
-    const log = admin.getByRole("region", { name: "Delivery log" });
-    await expect(log.getByText("1 work item created, 1 updated, 2 deliveries refused.")).toBeVisible();
+    const log = admin.getByRole("region", { name: "Recent submissions" });
+    await expect(
+      admin.getByText(`a work item is created in Hook page ${code}, or updated if the same id came before.`)
+    ).toBeVisible();
+    await expect(admin.getByRole("region", { name: "Example to copy" })).toContainText('"title": "Example title"');
+    // What few hooks need is folded away.
+    await expect(admin.getByRole("button", { name: "Edit advanced settings" })).toHaveCount(0);
+    await admin.getByRole("button", { name: "Advanced settings" }).click();
+    await expect(admin.getByRole("button", { name: "Edit advanced settings" })).toBeVisible();
+    await expect(log.getByText("1 created, 1 updated, 2 refused.")).toBeVisible();
     await expect(log.getByRole("row")).toHaveCount(5);
-    const wrong = log.getByRole("row").filter({ hasText: "403" });
+    const wrong = log.getByRole("row").filter({ hasText: "This is not the hook's secret" });
     await expect(
       wrong.getByText(
         "This is not the hook's secret: it may have been replaced by a new one. Ask an admin of the project for it."
@@ -142,11 +150,11 @@ test("An admin adds a hook in Plane's project settings and reads its delivery lo
     await expect(createdRow.getByRole("link", { name: `${code}-1` })).toBeVisible();
     await expect(createdRow.getByText("Disk still full")).toBeVisible();
 
-    await wrong.getByRole("button", { name: /^The delivery of / }).click();
+    await wrong.getByRole("button", { name: /^The submission of / }).click();
     const details = admin.getByRole("dialog");
-    await expect(details.getByText("Not kept: it did not carry the hook's secret.")).toBeVisible();
+    await expect(details.getByText("Not kept: it did not carry the hook's secret, or its signature.")).toBeVisible();
     await details.getByRole("button", { name: "Close" }).click();
-    await createdRow.getByRole("button", { name: /^The delivery of / }).click();
+    await createdRow.getByRole("button", { name: /^The submission of / }).click();
     await expect(details.getByText('"title": "Disk full"')).toBeVisible();
     await expect(details.getByText(`A-${code}`).first()).toBeVisible();
     await details.getByRole("button", { name: "Close" }).click();
@@ -154,6 +162,30 @@ test("An admin adds a hook in Plane's project settings and reads its delivery lo
     await log.getByRole("combobox", { name: "Show" }).click();
     await admin.getByRole("option", { name: "Refused", exact: true }).click();
     await expect(log.getByRole("row")).toHaveCount(3);
+
+    // A hook that pulls reads its source again from the beginning when asked. This one's source is an address
+    // TeamOS does not fetch from, so the pull stops with the reason and makes nothing.
+    await expect(admin.getByRole("button", { name: "Pull everything again" })).toHaveCount(0);
+    const hookId = address.split("/").findLast(Boolean);
+    const pulls = await call(
+      admin,
+      "PATCH",
+      `/api/teamos/workspaces/${scenario.slug}/projects/${projectId}/hooks/${hookId}/`,
+      { pull: { url: "http://127.0.0.1:9/alerts", every_minutes: 60, enabled: false } }
+    );
+    expect(pulls.status).toBe(200);
+    await admin.reload();
+    await admin.getByRole("button", { name: "Pull everything again" }).click();
+    const again = admin.getByRole("dialog", { name: 'Pull everything of "Monitoring" again?' });
+    await expect(again.getByText("reads every record again, from the beginning", { exact: false })).toBeVisible();
+    await again.getByRole("button", { name: "Cancel" }).click();
+    await expect(again).toHaveCount(0);
+    await admin.getByRole("button", { name: "Pull everything again" }).click();
+    await again.getByRole("button", { name: "Pull everything", exact: true }).click();
+    await expect(
+      admin.getByRole("region", { name: "Notifications" }).getByText("The pull stopped").first()
+    ).toBeVisible();
+    await expect(again).toHaveCount(0);
 
     // A new secret stops the old one.
     await admin.getByRole("button", { name: "New secret", exact: true }).click();

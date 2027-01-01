@@ -196,17 +196,28 @@ class TestGenericAssetPatchProjectScope:
 
     @pytest.mark.django_db
     def test_patch_allowed_for_project_member(self, api_key_client, workspace, joined_asset):
+        # TEAMOS: begin (an upload is confirmed, never taken back: the member confirms one that waits)
+        # response = api_key_client.patch(
+        #     asset_detail_url(workspace.slug, joined_asset.id),
+        #     {"is_uploaded": False},
+        #     format="json",
+        # )
+        FileAsset.objects.filter(id=joined_asset.id).update(is_uploaded=False)
         response = api_key_client.patch(
             asset_detail_url(workspace.slug, joined_asset.id),
-            {"is_uploaded": False},
+            {"is_uploaded": True},
             format="json",
         )
+        # TEAMOS: end
 
         assert response.status_code == status.HTTP_204_NO_CONTENT, (
             f"Got {response.status_code}: {getattr(response, 'data', None)!r}"
         )
         joined_asset.refresh_from_db()
-        assert joined_asset.is_uploaded is False
+        # TEAMOS: begin (see above)
+        # assert joined_asset.is_uploaded is False
+        assert joined_asset.is_uploaded is True
+        # TEAMOS: end
 
 
 @pytest.mark.contract

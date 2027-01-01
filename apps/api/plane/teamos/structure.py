@@ -11,6 +11,7 @@ in one transaction, and the answer is the whole structure as it now is, so a pag
 Nothing is deleted: a level, department or role is retired, and the names stay free for new ones.
 """
 
+import datetime
 import uuid
 
 from django.db import transaction
@@ -46,6 +47,18 @@ OWN_FIELDS = PERMISSIONS + ("assign_scope", "visibility_scope")
 
 
 # ---- reading the request ----------------------------------------------------------------------
+def date_in(body, field, said=None):
+    """The date a request gives in a field (YYYY-MM-DD), or None when it gives none. said: the reason shown for
+    one that is not a date, in the page's own words."""
+    value = body.get(field)
+    if value in (None, ""):
+        return None
+    try:
+        return datetime.date.fromisoformat(str(value))
+    except ValueError:
+        raise invalid(field, said or f"{field} must be a date (YYYY-MM-DD), not {value!r}.") from None
+
+
 def invalid(field, message, code="invalid", status_code=400):
     """A refused input, with the reason for its field (errors.py: "fields")."""
     if field is None:
@@ -738,6 +751,8 @@ class RoleDetail(StructureEndpoint):
             # Deactivated: those who hold it keep it, and nobody new is given it.
             active = active_in(body)
             if active != (role.deactivated_at is None):
+                if not active:
+                    rule(rolemap.check_deactivate, role_id)
                 role.deactivated_at = None if active else timezone.now()
         if "level_id" in body:
             role.level_id = id_in(body, "level_id", required=True)

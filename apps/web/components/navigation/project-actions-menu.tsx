@@ -19,6 +19,7 @@ import { useTranslation } from "@plane/i18n";
 import { Icon } from "@makeplane/propel/components/icon";
 import { IconButton } from "@makeplane/propel/components/icon-button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@makeplane/propel/components/menu";
+import { useTeamosReadsOnly } from "@/teamos/components/permissions/read-only"; // TEAMOS: a member who only reads
 
 type Props = {
   workspaceSlug: string;
@@ -47,6 +48,7 @@ export function ProjectActionsMenu({
   const { t } = useTranslation();
   // router
   const navigate = useNavigate();
+  const teamosReadsOnly = useTeamosReadsOnly(workspaceSlug); // TEAMOS: a member who only reads
 
   return (
     <div className="shrink-0">
@@ -76,13 +78,17 @@ export function ProjectActionsMenu({
               }}
             />
           )}
-          <MenuItem
-            icon={<Icon icon={SettingsOutline} />}
-            label={t("settings")}
-            onClick={() => {
-              void navigate(`/${workspaceSlug}/settings/projects/${project?.id}`);
-            }}
-          />
+          {/* TEAMOS: begin (a member who only reads opens no project settings) */}
+          {!teamosReadsOnly && (
+            <MenuItem
+              icon={<Icon icon={SettingsOutline} />}
+              label={t("settings")}
+              onClick={() => {
+                void navigate(`/${workspaceSlug}/settings/projects/${project?.id}`);
+              }}
+            />
+          )}
+          {/* TEAMOS: end */}
           {/* Leave project */}
           {!isAuthorized && (
             <MenuItem icon={<Icon icon={LogOutOutline} />} label={t("leave_project")} onClick={onLeaveProject} />

@@ -18,6 +18,7 @@ import { EUserProjectRoles } from "@plane/types";
 import { PageLoader } from "@/components/pages/loaders/page-loader";
 import { useProject } from "@/hooks/store/use-project";
 import { useUserPermissions } from "@/hooks/store/user";
+import { TEAMOS_READS } from "@/teamos/components/permissions/refuses"; // TEAMOS: a member who only reads
 // plane web hooks
 import { EPageStoreType, usePageStore } from "@/hooks/store";
 
@@ -46,7 +47,7 @@ export const PagesListMainContent = observer(function PagesListMainContent(props
   const pageIds = getCurrentProjectPageIdsByTab(pageType);
   const filteredPageIds = getCurrentProjectFilteredPageIdsByTab(pageType);
   const canPerformEmptyStateActions = allowPermissions(
-    [EUserProjectRoles.ADMIN, EUserProjectRoles.MEMBER],
+    [EUserProjectRoles.ADMIN, EUserProjectRoles.MEMBER, TEAMOS_READS], // TEAMOS: pages stay as Plane has them
     EUserPermissionsLevel.PROJECT
   );
 

@@ -46,7 +46,13 @@ def can_read(access, project):
 
 
 def can_edit(access, project):
+    """An admin of the project or of the workspace; nobody who only reads (ADR 0021), whatever their project role."""
+    if access.reads_only:
+        return False
     return access.is_admin or project_role(project, access.user) == ROLE.ADMIN.value
+
+
+READS_ONLY = "You may not add, change or remove templates: only an admin of the workspace does. You read them."
 
 
 def require_read(access, project):
@@ -59,6 +65,8 @@ def require_read(access, project):
 
 
 def require_edit(access, project):
+    if access.reads_only:
+        raise TeamosError(READS_ONLY, code="not_allowed", status=403)
     if not can_edit(access, project):
         raise TeamosError(
             f"Only an admin of the {project.name} project, or of the workspace, adds, changes and removes its "

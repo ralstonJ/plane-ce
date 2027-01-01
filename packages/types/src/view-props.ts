@@ -150,6 +150,7 @@ export interface IIssueDisplayFilterOptions {
   calendar?: {
     show_weekends?: boolean;
     layout?: TCalendarLayouts;
+    teamos_date?: string; // TEAMOS: the date the calendar shows the work items by
   };
   group_by?: TIssueGroupByOptions;
   sub_group_by?: TIssueGroupByOptions;

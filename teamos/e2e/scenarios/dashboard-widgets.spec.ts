@@ -20,6 +20,12 @@ async function call(page: Page, method: string, path: string, body?: object) {
 
 const toast = (page: Page, text: string) => page.getByRole("region", { name: "Notifications" }).getByText(text).first();
 
+/** Opens the dashboard's "more" menu and picks one of its actions. */
+const act = async (page: Page, action: string) => {
+  await page.getByRole("button", { name: "Actions for the dashboard" }).click();
+  await page.getByRole("menuitem", { name: action }).click();
+};
+
 type Board = { id: string; name: string; widgets: { kind: string; title: string }[] };
 type Listed = { dashboards: Board[]; templates: { id: string; name: string }[] };
 
@@ -82,10 +88,11 @@ test("Dashboard widgets: the kinds, a template and a copy", async ({ scenario, s
     await page.getByRole("option", { name: 'The template "Work overview"' }).click();
     await expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue("Work overview");
     await dialog.getByRole("textbox", { name: "Name" }).fill(name);
-    await dialog.getByRole("radio", { name: "Everyone in the workspace" }).click();
+    await dialog
+      .getByRole("radio", { name: "The members of its project; with no project, everyone in the workspace" })
+      .click();
     await dialog.getByRole("button", { name: "Make the dashboard" }).click();
     await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
-    await expect(page.getByText(`Counts ${project} (${code})`)).toBeVisible();
     const widgets = page.getByRole("list", { name: "Widgets" });
     await expect(widgets.getByRole("listitem")).toHaveCount(11);
     const byState = widgets.getByRole("listitem", { name: "Work items by state" });
@@ -99,7 +106,7 @@ test("Dashboard widgets: the kinds, a template and a copy", async ({ scenario, s
     const id = page.url().split("/dashboards/")[1].replace(/\/$/, "");
 
     // From the editor: a Bar chart by assignee, split by state, counting the dashboard's project.
-    await page.getByRole("button", { name: "Add a widget" }).click();
+    await act(page, "Add a widget");
     await dialog.getByRole("combobox", { name: "Kind" }).click();
     await page.getByRole("option", { name: "Bar chart" }).click();
     await dialog.getByRole("textbox", { name: "Title" }).fill(`Workload ${code}`);
@@ -142,7 +149,6 @@ test("Dashboard widgets: the kinds, a template and a copy", async ({ scenario, s
     const leaders = widgets.getByRole("listitem", { name: `Leaders ${code}` });
     await expect(leaders.getByRole("listitem", { name: `${nameOf(root)}: 1` })).toBeVisible();
     await expect(leaders.getByRole("listitem", { name: `${nameOf(member)}: 1` })).toBeVisible();
-    await expect(leaders.getByText("among 2 members of its projects")).toBeVisible();
     const flow = widgets.getByRole("listitem", { name: `Flow ${code}` });
     await flow.getByRole("button", { name: "Show the figures" }).click();
     const today = flow
@@ -156,18 +162,19 @@ test("Dashboard widgets: the kinds, a template and a copy", async ({ scenario, s
     // The member makes a copy of the shared dashboard: theirs, counting the project they are in.
     await other.goto(`/${scenario.slug}/teamos/dashboards/${id}/`);
     await expect(other.getByRole("heading", { level: 1, name })).toBeVisible();
-    await other.getByRole("button", { name: "Make a copy" }).click();
+    await act(other, "Make a copy");
     const theirDialog = other.getByRole("dialog");
     await expect(theirDialog.getByRole("textbox", { name: "Name" })).toHaveValue(`Copy of ${name}`);
     await expect(theirDialog.getByRole("combobox", { name: "Project" })).toContainText(`${project} (${code})`);
     await theirDialog.getByRole("button", { name: "Make the dashboard" }).click();
     await expect(toast(other, `Made the dashboard "Copy of ${name}"`)).toBeVisible();
     await expect(other.getByRole("heading", { level: 1, name: `Copy of ${name}` })).toBeVisible();
-    await expect(other.getByText("Yours. Only you see it.")).toBeVisible();
     const theirs = other.getByRole("list", { name: "Widgets" });
     await expect(theirs.getByRole("listitem")).toHaveCount(16);
     await expect(row(other, `Table ${code}`)).toHaveText(["3", "2", "0", "1", "0", "1"]);
-    await expect(other.getByRole("button", { name: "Add a widget" })).toBeVisible();
+    await other.getByRole("button", { name: "Actions for the dashboard" }).click();
+    await expect(other.getByRole("menuitem", { name: "Add a widget" })).toBeVisible();
+    await other.keyboard.press("Escape");
   } finally {
     const cleaned = async (who: Page, title: string) => {
       const listed = (await call(who, "GET", base)).body as Listed;

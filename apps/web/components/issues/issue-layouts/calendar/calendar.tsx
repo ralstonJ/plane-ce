@@ -35,6 +35,8 @@ import type { ICalendarStore } from "@/store/issue/issue_calendar_view.store";
 import type { IModuleIssuesFilter } from "@/store/issue/module";
 import type { IProjectIssuesFilter } from "@/store/issue/project";
 import type { IProjectViewIssuesFilter } from "@/store/issue/project-views";
+import { useTeamosCalendarDate } from "@/teamos/components/work-items/calendar-dates"; // TEAMOS: any date
+import { TeamosWeekHours } from "@/teamos/components/work-items/calendar-hours"; // TEAMOS: a week by the hour
 // local imports
 import { IssueLayoutHOC } from "../issue-layout-HOC";
 import type { TRenderQuickActions } from "../list/list-view-types";
@@ -102,6 +104,10 @@ export const CalendarChart = observer(function CalendarChart(props: Props) {
   } = useIssues(EIssuesStoreType.PROJECT);
 
   const [windowWidth] = useSize();
+  // TEAMOS: begin (the hours of a week, by a date that has a time; a phone keeps Plane's days over a list)
+  const teamosCalendar = useTeamosCalendarDate();
+  const teamosHours = layout === "week" && windowWidth >= 768 ? teamosCalendar.hours : undefined;
+  // TEAMOS: end
 
   const { enableIssueCreation, enableQuickAdd } = viewFlags || {};
 
@@ -149,7 +155,10 @@ export const CalendarChart = observer(function CalendarChart(props: Props) {
             })}
             ref={scrollableContainerRef}
           >
-            <CalendarWeekHeader isLoading={!issues} showWeekends={showWeekends} />
+            {/* TEAMOS: begin (a week by the hour has its own header, beside the hours) */}
+            {/* <CalendarWeekHeader isLoading={!issues} showWeekends={showWeekends} /> */}
+            {!teamosHours && <CalendarWeekHeader isLoading={!issues} showWeekends={showWeekends} />}
+            {/* TEAMOS: end */}
             <div className="h-full w-full">
               {layout === "month" && (
                 <div className="grid h-full w-full grid-cols-1 divide-y-[0.5px] divide-subtle-1">
@@ -160,6 +169,7 @@ export const CalendarChart = observer(function CalendarChart(props: Props) {
                         setSelectedDate={setSelectedDate}
                         handleDragAndDrop={handleDragAndDrop}
                         issuesFilterStore={issuesFilterStore}
+                        // oxlint-disable-next-line react/no-array-index-key -- TEAMOS: Plane's own line, which the commit's lint check refuses
                         key={weekIndex}
                         week={week}
                         issues={issues}
@@ -179,7 +189,29 @@ export const CalendarChart = observer(function CalendarChart(props: Props) {
                     ))}
                 </div>
               )}
-              {layout === "week" && (
+              {/* TEAMOS: begin (a week by the hour, when the date the calendar shows has a time) */}
+              {teamosHours && (
+                <TeamosWeekHours
+                  hours={teamosHours}
+                  week={issueCalendarView.allDaysOfActiveWeek}
+                  showWeekends={showWeekends}
+                  groupedIssueIds={groupedIssueIds}
+                  loadMoreIssues={loadMoreIssues}
+                  getPaginationData={getPaginationData}
+                  getGroupIssueCount={getGroupIssueCount}
+                  enableQuickIssueCreate={enableQuickAdd}
+                  disableIssueCreation={!enableIssueCreation}
+                  quickActions={quickActions}
+                  quickAddCallback={quickAddCallback}
+                  addIssuesToView={addIssuesToView}
+                  readOnly={readOnly}
+                  canEditProperties={canEditProperties}
+                  isEpic={isEpic}
+                />
+              )}
+              {/* {layout === "week" && ( */}
+              {layout === "week" && !teamosHours && (
+                // TEAMOS: end
                 <CalendarWeekDays
                   selectedDate={selectedDate}
                   setSelectedDate={setSelectedDate}

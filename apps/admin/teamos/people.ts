@@ -19,6 +19,7 @@ export type TPeopleRole = {
   department: { id: string; name: string };
   level: { id: string; name: string; rank: number };
   reports_to_role_id: string | null;
+  is_active: boolean;
 };
 
 /** GET /api/teamos/instances/people/ (apps/api/plane/teamos/instance.py). */
@@ -67,7 +68,7 @@ const STRUCTURE_URL = `${API_BASE_URL}/api/teamos/instances/structure/`;
  * Asks our API with God mode's own session (Plane reads it for an address with "instances" in it). A refusal is
  * thrown as an Error with the server's reason.
  */
-async function call<T>(url: string, body?: unknown): Promise<T> {
+export async function call<T>(url: string, body?: unknown): Promise<T> {
   const response = await fetch(
     url,
     body === undefined
@@ -119,6 +120,7 @@ export async function addLevel(body: { workspace: string; name: string; position
 export async function addRole(body: {
   workspace: string;
   name: string;
+  description?: string;
   department_id: string;
   level_id: string;
   reports_to_role_id: string | null;

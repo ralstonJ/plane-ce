@@ -11,6 +11,7 @@ import type {
   TTeamosRetired,
   TTeamosWorkspaceSettings,
   TTeamosWorkspaceSettingsSaved,
+  TTeamosWorkspaceSettingValue,
   TTeamosTaskTypeInput,
   TTeamosTaskTypes,
 } from "@/teamos/types";
@@ -74,7 +75,7 @@ export class TeamosAdminService extends TeamosAPIService {
 
   async saveSettings(
     workspaceSlug: string,
-    values: Record<string, string | number>
+    values: Record<string, TTeamosWorkspaceSettingValue>
   ): Promise<TTeamosWorkspaceSettingsSaved> {
     return this.send<TTeamosWorkspaceSettingsSaved>("patch", `${this.base(workspaceSlug)}settings/`, values);
   }

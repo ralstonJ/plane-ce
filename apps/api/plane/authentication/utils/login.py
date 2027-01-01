@@ -12,6 +12,12 @@ from plane.utils.ip_address import get_client_ip
 
 
 def user_login(request, user, is_app=False, is_admin=False, is_space=False):
+    # TEAMOS: begin (the second step of sign-in: no session before the code; here, as TeamOS imports this module)
+    from plane.teamos import two_factor
+
+    if two_factor.hold(request, user, is_app=is_app, is_admin=is_admin, is_space=is_space):
+        return
+    # TEAMOS: end
     login(request=request, user=user)
 
     # If is admin cookie set the custom age

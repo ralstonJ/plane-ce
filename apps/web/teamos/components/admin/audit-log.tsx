@@ -227,16 +227,9 @@ export function AdminAuditLog({ workspaceSlug }: { workspaceSlug: string }) {
 
   return (
     <section aria-labelledby="admin-audit" className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <h2 id="admin-audit" className="text-body-md-medium text-primary">
-          Audit log
-        </h2>
-        <p className="max-w-3xl text-body-sm-regular text-secondary">
-          Who changed what, newest first: the changes TeamOS recorded (org chart, settings, task types, intake
-          templates, escalations, Plane&apos;s workspace and project settings) together with Plane&apos;s own history of
-          the Tasks project&apos;s work items. &quot;System&quot; is TeamOS itself, when a scheduled rule acted.
-        </p>
-      </div>
+      <h2 id="admin-audit" className="text-body-md-medium text-primary">
+        Audit log
+      </h2>
       <AuditFilters
         area={area}
         words={words}

@@ -144,6 +144,12 @@ class IssueSearchEndpoint(BaseAPIView):
         if target_date == "none":
             issues = self.filter_issues_without_target_date(issues)
 
+        # TEAMOS: begin (the calendar by any date: the work items without it, to put on a day)
+        from plane.teamos.calendar_days import WITHOUT, without_day
+
+        issues = without_day(issues, request.query_params.get(WITHOUT))
+        # TEAMOS: end
+
         return Response(
             issues.values(
                 "name",

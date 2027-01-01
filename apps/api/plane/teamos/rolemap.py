@@ -63,6 +63,16 @@ def parse_ladder(line):
     return names
 
 
+def quoted(names, most=3):
+    """'"A", "B", "C" and 2 more'."""
+    shown = ", ".join(f'"{n}"' for n in names[:most])
+    return shown + (f" and {len(names) - most} more" if len(names) > most else "")
+
+
+def reports(names):
+    return "reports" if len(names) == 1 else "report"
+
+
 class RoleMap:
     def __init__(self, levels, departments, roles, people, today):
         """levels, departments and roles: rows that are not retired, as dicts of their columns (ids in
@@ -114,6 +124,7 @@ class RoleMap:
                 "email",
                 "role_id",
                 "reports_to_role_id",
+                "reports_to_person_id",
                 "start_date",
                 "end_date",
                 "link_by_email",
@@ -136,8 +147,21 @@ class RoleMap:
 
     # ---- people in the chart ----------------------------------------------------------------
     def is_active(self, person):
-        return person["start_date"] <= self.today and (
-            person.get("end_date") is None or person["end_date"] > self.today
+        return (
+            person["start_date"] <= self.today
+            and (person.get("end_date") is None or person["end_date"] > self.today)
+            and not self.is_waiting(person)
+        )
+
+    def is_waiting(self, person):
+        """Invited, and not joined yet: no login, and the login that joins with their email will be linked
+        (login_state "waiting"). They are in the chart only once they join. Someone whose login an editor
+        took off by hand (link_by_email false) is not waiting."""
+        return (
+            not person.get("user_id")
+            and bool(person.get("email"))
+            and person.get("link_by_email", True)
+            and (person.get("end_date") is None or person["end_date"] > self.today)
         )
 
     def is_upcoming(self, person):
@@ -214,10 +238,20 @@ class RoleMap:
             role_id = self.roles[role_id].get("reports_to_role_id")
         return None
 
+    def chosen_manager(self, person):
+        """Their manager chosen by hand, while that person is in the chart today on a higher level than
+        their role; None otherwise, and they follow the role map again."""
+        chosen = self.active.get(person.get("reports_to_person_id"))
+        if not chosen or chosen["id"] == person["id"] or person.get("role_id") not in self.roles:
+            return None
+        return chosen if self.rank(chosen["role_id"]) < self.rank(person["role_id"]) else None
+
     def manager_of(self, person):
         if person["id"] not in self.active:
             return None
-        return self.resolve_holder(self.reporting_role_id(person), exclude_id=person["id"])
+        return self.chosen_manager(person) or self.resolve_holder(
+            self.reporting_role_id(person), exclude_id=person["id"]
+        )
 
     def managers(self):
         if self._managers is None:
@@ -366,6 +400,7 @@ class RoleMap:
         above = self.roles.get(reports_to_role_id)
         if not above:
             raise RuleError("The role it reports to does not exist, or it has been retired.")
+        self.check_not_inactive(above)
         if role_id is not None:
             if reports_to_role_id == role_id:
                 raise RuleError("A role cannot report to itself.")
@@ -376,6 +411,39 @@ class RoleMap:
                 f'A role may only report to a role on a higher level: "{above["name"]}" is on '
                 f'"{self.level_name(above["level_id"])}", which is not above "{level["name"]}".'
             )
+
+    @staticmethod
+    def check_not_inactive(above):
+        """Nobody new reports to a deactivated role, as nobody new is given it."""
+        if above.get("deactivated_at"):
+            raise RuleError(
+                f'The role "{above["name"]}" is deactivated: nobody new reports to it. Choose another role, or '
+                "reactivate it on the Structure page."
+            )
+
+    def check_deactivate(self, role_id):
+        """A role is deactivated only once no role, and nobody in the chart or due to start, reports to it:
+        those who report to it are moved to another role first."""
+        roles = sorted((r["name"] for r in self.children(role_id)), key=str.lower)
+        people = sorted(
+            (
+                p["full_name"]
+                for p in self.people.values()
+                if p["reports_to_role_id"] == role_id
+                and (self.is_active(p) or self.is_upcoming(p) or self.is_waiting(p))
+            ),
+            key=str.lower,
+        )
+        if not roles and not people:
+            return
+        why = []
+        if roles:
+            why.append(f"{quoted(roles)} {reports(roles)} to it: choose another role for it to report to, on this page")
+        if people:
+            why.append(f"{quoted(people)} {reports(people)} to it: choose another role for them, on the People page")
+        raise RuleError(
+            f'Deactivate "{self.roles[role_id]["name"]}" once nothing reports to it. ' + "; ".join(why) + "."
+        )
 
     def check_level_of_role(self, role_id, level_id):
         """A role that moves to another level must stay above the roles that report to it."""
@@ -416,6 +484,11 @@ class RoleMap:
             )
         if any(self.is_upcoming(p) and p["role_id"] == role_id for p in self.people.values()):
             raise RuleError("Someone is due to start in this role: give them another role first.")
+        if any(self.is_waiting(p) and p["role_id"] == role_id for p in self.people.values()):
+            raise RuleError(
+                "Someone invited to this role has not joined yet: give them another role first, or cancel their "
+                "invitation."
+            )
         children = self.children(role_id)
         if children:
             names = ", ".join(f'"{r["name"]}"' for r in children[:3])
@@ -457,6 +530,7 @@ class RoleMap:
         above = self.roles.get(reports_to_role_id)
         if not above:
             raise RuleError("The role they report to does not exist, or it has been retired.")
+        self.check_not_inactive(above)
         if reports_to_role_id == role_id:
             raise RuleError("A person cannot report to their own role.")
         if self.rank(reports_to_role_id) >= self.rank(role_id):
@@ -466,17 +540,38 @@ class RoleMap:
                 f'"{self.level_name(above["level_id"])}", which is not above "{self.level_name(role["level_id"])}".'
             )
 
-    def preview_person(self, role_id, reports_to_role_id=None, person_id=None):
+    def check_person_manager(self, role_id, manager_id, person_id=None):
+        """A manager chosen by hand is anyone in the chart today on a higher level than the person's role."""
+        if manager_id is None:
+            return
+        manager = self.active.get(manager_id)
+        if manager is None:
+            raise RuleError("Their manager must be someone in the org chart today.")
+        if manager_id == person_id:
+            raise RuleError("A person cannot be their own manager.")
+        role = self.roles.get(role_id)
+        if role is None:
+            raise RuleError("Their role has been retired: give them a role first, then choose their manager.")
+        if self.rank(manager["role_id"]) >= self.rank(role_id):
+            raise RuleError(
+                f'{manager["full_name"]} is on "{self.level_name(self.roles[manager["role_id"]]["level_id"])}", '
+                f'which is not above "{self.level_name(role["level_id"])}": a manager is on a higher level.'
+            )
+
+    def preview_person(self, role_id, reports_to_role_id=None, person_id=None, manager_id=None):
         """Where a person lands and who their manager will be, before anything is saved: the review
         step of adding or moving someone."""
         self.check_person_reports_to(role_id, reports_to_role_id)
+        self.check_person_manager(role_id, manager_id, person_id)
         role = self.roles[role_id]
         default = role.get("reports_to_role_id") if role.get("reports_to_role_id") in self.roles else None
         reporting = reports_to_role_id or default
         manager = self.resolve_holder(reporting, exclude_id=person_id) if reporting else None
         direct = [p for p in self.effective_holders(reporting) if p["id"] != person_id] if reporting else []
+        if manager_id:
+            manager = self.active[manager_id]
         notes = []
-        if reporting and not direct:
+        if reporting and not direct and not manager_id:
             name = self.roles[reporting]["name"]
             notes.append(
                 f'The role "{name}" is vacant, so they report to {manager["full_name"]} '
@@ -488,6 +583,8 @@ class RoleMap:
             notes.append("This role reports to no one: it is the top of the chart.")
         if reports_to_role_id and reports_to_role_id != default:
             notes.append("This differs from the role map, and holds for this person only.")
+        if manager_id:
+            notes.append(f"Their manager is chosen by hand: {manager['full_name']}, for this person only.")
         others = [p for p in self.holders(role_id) if p["id"] != person_id]
         if others:
             notes.append(f"{len(others)} other {'person holds' if len(others) == 1 else 'people hold'} this role.")

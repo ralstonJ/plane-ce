@@ -29,6 +29,7 @@ import { useWorkspace } from "@/hooks/store/use-workspace";
 import { useUserPermissions } from "@/hooks/store/user";
 // plane web components
 import { DeleteWorkspaceSection } from "@/components/workspace/delete-workspace-section";
+import { TeamosCompanySettings, useTeamosCompanySettings } from "@/teamos/components/settings/company-settings"; // TEAMOS: Company
 
 const defaultValues: Partial<IWorkspace> = {
   name: "",
@@ -46,6 +47,7 @@ export const WorkspaceDetails = observer(function WorkspaceDetails() {
   const { currentWorkspace, updateWorkspace } = useWorkspace();
   const { allowPermissions } = useUserPermissions();
   const { t } = useTranslation();
+  const teamosCompany = useTeamosCompanySettings(); // TEAMOS: the Company fields, saved by "Update workspace" too
 
   // form info
   const {
@@ -62,6 +64,7 @@ export const WorkspaceDetails = observer(function WorkspaceDetails() {
 
   const onSubmit = async (formData: IWorkspace) => {
     if (!currentWorkspace) return;
+    if (!(await teamosCompany.save())) return; // TEAMOS: the Company fields first; a refusal stops here, with why
 
     setIsLoading(true);
 
@@ -289,6 +292,7 @@ export const WorkspaceDetails = observer(function WorkspaceDetails() {
             </div>
           </div>
         </div>
+        <TeamosCompanySettings company={teamosCompany} /* TEAMOS: the Company fields */ />
         {isAdmin && (
           <div className="flex items-center justify-between py-2">
             <Button

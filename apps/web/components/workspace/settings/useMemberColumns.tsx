@@ -15,7 +15,7 @@ import { AccountTypeColumn, NameColumn } from "@/components/workspace/settings/m
 import { useMember } from "@/hooks/store/use-member";
 import { useUser, useUserPermissions } from "@/hooks/store/user";
 import type { IMemberFilters } from "@/store/member/utils";
-import { TeamosDesignationColumn } from "@/teamos/components/members/designation"; // TEAMOS: the Designation column
+import { TEAMOS_MEMBER_COLUMNS, TeamosDesignationColumn } from "@/teamos/components/members/designation"; // TEAMOS: Designation; what a member sees
 
 export const useMemberColumns = () => {
   // states
@@ -144,5 +144,9 @@ export const useMemberColumns = () => {
       ),
     },
   ];
-  return { columns, workspaceSlug, removeMemberModal, setRemoveMemberModal };
+  // TEAMOS: begin (a member sees names and designations only; an admin sees every column)
+  // return { columns, workspaceSlug, removeMemberModal, setRemoveMemberModal };
+  const teamosColumns = isAdmin ? columns : columns.filter((column) => TEAMOS_MEMBER_COLUMNS.includes(column.key));
+  return { columns: teamosColumns, workspaceSlug, removeMemberModal, setRemoveMemberModal };
+  // TEAMOS: end
 };

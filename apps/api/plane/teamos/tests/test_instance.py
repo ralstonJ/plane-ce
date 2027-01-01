@@ -84,6 +84,21 @@ class TestAdd:
         assert answer.status_code == 201, answer.json()
         assert Role.objects.get(id=answer.json()["id"]).reports_to_role_id == company["head_role"].id
 
+    def test_a_new_role_keeps_its_short_description(self, god, company):
+        answer = god.post(
+            ROLES,
+            {
+                "workspace": "harbour",
+                "name": "Claims Clerk",
+                "description": "  Files the claim papers.  ",
+                "department_id": str(company["claims"].id),
+                "level_id": str(company["staff"].id),
+            },
+            format="json",
+        )
+        assert answer.status_code == 201, answer.json()
+        assert Role.objects.get(id=answer.json()["id"]).description == "Files the claim papers."
+
     def test_a_name_already_taken_is_refused_with_the_reason(self, god, company):
         answer = god.post(DEPARTMENTS, {"workspace": "harbour", "name": "claims"}, format="json")
         assert answer.status_code == 409

@@ -9,9 +9,20 @@ import logging
 
 from celery import shared_task
 
-# invitations, logins, people, task_rules and task_notices register their jobs, and task_rules and
-# task_notices their reactions.
-from . import hooks, invitations, jobs, logins, people, task_notices, task_rules  # noqa: F401
+# intake_pull, invitations, linear_runs, logins, people, task_rules and task_notices register their jobs, and
+# task_rules and task_notices their reactions.
+from . import (  # noqa: F401
+    hooks,
+    intake_pull,
+    invitations,
+    jobs,
+    linear_runs,
+    logins,
+    people,
+    retention,
+    task_notices,
+    task_rules,
+)
 
 log = logging.getLogger("plane.teamos")
 
@@ -38,3 +49,9 @@ def on_activity(self, ids, created=None, only=None, attempt=0):
         for name in failed:
             log.error("TeamOS gave up on the reaction %s to activity %s: %s", name, ids, results[name])
     return results
+
+
+@shared_task(name="plane.teamos.tasks.import_linear")
+def import_linear(run_id):
+    """One run of the Linear import started from a project's settings (linear_runs.py)."""
+    return linear_runs.work(run_id)

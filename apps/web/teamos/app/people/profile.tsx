@@ -164,14 +164,12 @@ function ProfilePage() {
   const id = personId?.toString() ?? "";
   const { getProfile, getError, fetchProfile, getPeople, fetchPeople, cancelPlannedMove } = useTeamosPeople();
   useSWR(slug && id ? `TEAMOS_PERSON_${id}` : null, () => fetchProfile(slug, id), {
-    revalidateIfStale: false,
     revalidateOnFocus: false,
   });
   const profile = getProfile(id);
   const error = getError(id);
   // The edit form takes its roles from the list.
-  useSWR(slug && profile?.can_edit ? `TEAMOS_PEOPLE_${slug}` : null, () => fetchPeople(slug), {
-    revalidateIfStale: false,
+  useSWR(slug && (profile?.can_edit || profile?.can_place) ? `TEAMOS_PEOPLE_${slug}` : null, () => fetchPeople(slug), {
     revalidateOnFocus: false,
   });
   const people = getPeople(slug);
@@ -210,7 +208,7 @@ function ProfilePage() {
               </p>
             </div>
           </div>
-          {profile.can_edit && (
+          {(profile.can_edit || profile.can_place) && (
             <Button
               variant="secondary"
               size="sm"
@@ -231,6 +229,16 @@ function ProfilePage() {
           />
         )}
         <ProfileFacts facts={profileFacts(profile, slug)} />
+        {profile.reads_goals && (
+          <p className="text-body-sm-regular">
+            <Link
+              href={`/${slug}/teamos/kpis/?part=results&person=${person.id}`}
+              className="text-accent-primary hover:underline"
+            >
+              Goals and results
+            </Link>
+          </p>
+        )}
         <div className="grid max-w-4xl gap-8 md:grid-cols-2">
           <PeopleList
             id="profile-reports"

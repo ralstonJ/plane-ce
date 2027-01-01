@@ -1,6 +1,6 @@
 # 0010. Dashboards are data, and their widgets read Plane's tables live
 
-- Status: Accepted; amended by [0011](0011-kpis-are-dashboards-of-measures.md)
+- Status: Accepted; amended by [0011](0011-kpis-are-dashboards-of-measures.md) and [0043](0043-admins-see-everyones-figures-others-their-own.md) (someone who is no admin is counted the work items assigned to them)
 - Date: 2026-12-13
 
 ## Context

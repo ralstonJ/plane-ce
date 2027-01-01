@@ -25,6 +25,10 @@ const PLANE_ONE_PROJECT_SETTINGS = "./(all)/[workspaceSlug]/(settings)/settings/
 const OURS = "../teamos/app";
 
 export const teamosRoutes: RouteConfigEntry[] = [
+  // The link in an invitation email, outside every workspace: whoever opens it may not have an account yet.
+  layout(`${OURS}/invite/layout.tsx`, [route("invite/:token", `${OURS}/invite/page.tsx`)]),
+  // The second step of sign-in (ADR 0028): nobody is signed in yet.
+  layout(`${OURS}/second-step/layout.tsx`, [route("accounts/second-step", `${OURS}/second-step/page.tsx`)]),
   layout(PLANE_APP, [
     layout(PLANE_WORKSPACE, [
       layout(PLANE_WORKSPACE_PAGES, [
@@ -37,16 +41,19 @@ export const teamosRoutes: RouteConfigEntry[] = [
           route(":workspaceSlug/teamos/notifications", `${OURS}/notifications/page.tsx`),
           route(":workspaceSlug/teamos/dashboards", `${OURS}/dashboards/page.tsx`),
           route(":workspaceSlug/teamos/dashboards/:dashboardId", `${OURS}/dashboards/dashboard.tsx`),
+          route(":workspaceSlug/teamos/kpis", `${OURS}/kpis/page.tsx`),
           route(":workspaceSlug/teamos/admin", `${OURS}/admin/page.tsx`),
         ]),
       ]),
-      // In Plane's project settings, beside its own pages: the project's work item templates and inbound webhooks.
+      // In Plane's project settings, beside its own pages: the project's work item templates, its inbound webhooks
+      // and its import from Linear.
       layout(PLANE_SETTINGS, [
         layout(PLANE_PROJECT_SETTINGS, [
           layout(PLANE_ONE_PROJECT_SETTINGS, [
             route(":workspaceSlug/settings/projects/:projectId/templates", `${OURS}/templates/page.tsx`),
             route(":workspaceSlug/settings/projects/:projectId/hooks", `${OURS}/hooks/page.tsx`),
             route(":workspaceSlug/settings/projects/:projectId/hooks/:hookId", `${OURS}/hooks/hook.tsx`),
+            route(":workspaceSlug/settings/projects/:projectId/linear", `${OURS}/linear/page.tsx`),
           ]),
         ]),
       ]),

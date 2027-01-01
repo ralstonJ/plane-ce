@@ -20,6 +20,7 @@ from plane.settings.storage import S3Storage
 from plane.utils.path_validator import sanitize_filename
 from plane.db.models import FileAsset, Project, ProjectMember, User, Workspace
 from plane.app.permissions import WorkspaceUserPermission
+from plane.app.views.asset.v2 import can_modify_asset  # TEAMOS: the web app's rule on who changes a file
 from plane.api.views.base import BaseAPIView
 from plane.api.serializers import (
     UserAssetUploadSerializer,
@@ -654,6 +655,19 @@ class GenericAssetEndpoint(BaseAPIView):
                     status=status.HTTP_403_FORBIDDEN,
                 )
 
+            # TEAMOS: begin (only who may change the file confirms its upload, and an upload is never marked
+            # as not done: Plane stops serving such a file, and removes it a week later)
+            if not can_modify_asset(request.user, asset):
+                return Response(
+                    {"error": "You may not change this file: its uploader or an admin of its project can."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            if "is_uploaded" in request.data and request.data.get("is_uploaded") is not True:
+                return Response(
+                    {"error": "is_uploaded can only be true: a file's upload is confirmed, never taken back."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            # TEAMOS: end
             # Update is_uploaded status
             asset.is_uploaded = request.data.get("is_uploaded", asset.is_uploaded)
 

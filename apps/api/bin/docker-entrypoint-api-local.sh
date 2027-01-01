@@ -24,6 +24,7 @@ export MACHINE_SIGNATURE=$SIGNATURE
 python manage.py register_instance "$MACHINE_SIGNATURE"
 # Load the configuration variable
 python manage.py configure_instance
+python manage.py teamos_super_admin  # TEAMOS: the super admin from plane.env (ADR 0023)
 
 # Create the default bucket
 python manage.py create_bucket

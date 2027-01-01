@@ -52,14 +52,9 @@ export const StructureLevels = observer(function StructureLevels({
   return (
     <section aria-labelledby="structure-levels" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-col gap-1">
-          <h2 id="structure-levels" className="text-body-md-medium text-primary">
-            {words.Levels}
-          </h2>
-          <p className="text-body-sm-regular text-secondary">
-            The ladder, top first. A role may only report to a role on a higher {words.level}.
-          </p>
-        </div>
+        <h2 id="structure-levels" className="text-body-md-medium text-primary">
+          {words.Levels}
+        </h2>
         {canEdit && (
           <div className="flex gap-2">
             <Button

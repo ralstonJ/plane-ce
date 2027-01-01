@@ -2,12 +2,13 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 
 """Only the address in TEAMOS_ADMIN_EMAIL sets up God mode on a new installation (instance_setup.py), through the
-marked lines in Plane's setup view (InstanceAdminSignUpEndpoint)."""
+marked lines in Plane's setup view (InstanceAdminSignUpEndpoint), with no code (ADR 0023)."""
 
 import uuid
 from urllib.parse import parse_qs, urlparse
 
 import pytest
+from django.core.cache import cache
 from django.test import Client
 from django.utils import timezone
 
@@ -23,6 +24,12 @@ FORM = {
     "last_name": "Owner",
     "company_name": "Harbour",
 }
+
+
+@pytest.fixture(autouse=True)
+def no_throttle():
+    """Plane counts setup forms sent (10 a minute) in the cache."""
+    cache.delete_pattern("throttle_authentication_*")
 
 
 @pytest.fixture
@@ -60,7 +67,7 @@ class TestSetup:
         assert not InstanceAdmin.objects.exists()
         assert not User.objects.filter(email="someone@example.com").exists()
 
-    def test_the_address_set_becomes_the_instance_admin(self, new_installation, monkeypatch):
+    def test_the_address_set_becomes_the_instance_admin_without_a_code(self, new_installation, monkeypatch):
         monkeypatch.setenv(instance_setup.VARIABLE, "owner@example.com")
         query = send(FORM)
         assert "teamos_refusal" not in query and "error_code" not in query

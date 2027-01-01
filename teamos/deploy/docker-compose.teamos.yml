@@ -26,15 +26,36 @@ services:
       # a workspace", which Plane sets from this the first time it starts (manage.py configure_instance) and the
       # instance admin may change in God mode after. 0 here leaves it off. See teamos/docs/admin.md.
       DISABLE_WORKSPACE_CREATION: ${DISABLE_WORKSPACE_CREATION:-1}
-      # Sign-up by invitation only, sign-in by a unique code emailed to the address and no password in the
-      # web app: Plane's own God mode › Authentication settings, which Plane sets from these the first time
+      # Sign-up by invitation only; sign-in by a unique code emailed to the address, or a password for whoever has set
+      # one (ADR 0019): Plane's own God mode › Authentication settings, which Plane sets from these the first time
       # it starts. Codes need email (God mode › Email). See teamos/deploy/README.md and teamos/docs/backend.md.
       ENABLE_SIGNUP: ${ENABLE_SIGNUP:-0}
-      ENABLE_EMAIL_PASSWORD: ${ENABLE_EMAIL_PASSWORD:-0}
+      ENABLE_EMAIL_PASSWORD: ${ENABLE_EMAIL_PASSWORD:-1}
       ENABLE_MAGIC_LINK_LOGIN: ${ENABLE_MAGIC_LINK_LOGIN:-1}
-      # The only address that may set up God mode on a new installation (plane/teamos/instance_setup.py). Empty:
-      # whoever opens /god-mode/ first, as in Plane. See teamos/deploy/README.md.
+      # Two-factor sign-in required of everyone (ADR 0028, plane/teamos/two_factor.py), set the same way.
+      TEAMOS_REQUIRE_TWO_FACTOR: ${TEAMOS_REQUIRE_TWO_FACTOR:-0}
+      # The super admin, the service provider's instance admin, made at the api's start from these (ADR 0023,
+      # plane/teamos/super_admin.py); the password is only the first one. With either missing, none is made, and only
+      # TEAMOS_ADMIN_EMAIL may then use God mode's setup form. See teamos/deploy/README.md.
       TEAMOS_ADMIN_EMAIL: ${TEAMOS_ADMIN_EMAIL:-}
+      TEAMOS_ADMIN_PASSWORD: ${TEAMOS_ADMIN_PASSWORD:-}
+      TEAMOS_ADMIN_FIRST_NAME: ${TEAMOS_ADMIN_FIRST_NAME:-}
+      TEAMOS_ADMIN_LAST_NAME: ${TEAMOS_ADMIN_LAST_NAME:-}
+      # Plane's mail settings, which Plane loads into God mode › Email the first time it starts (after that God mode
+      # changes them, not plane.env). Invitations are emailed with them.
+      EMAIL_HOST: ${EMAIL_HOST:-}
+      EMAIL_HOST_USER: ${EMAIL_HOST_USER:-}
+      EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
+      EMAIL_PORT: ${EMAIL_PORT:-587}
+      EMAIL_USE_TLS: ${EMAIL_USE_TLS:-1}
+      EMAIL_USE_SSL: ${EMAIL_USE_SSL:-0}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      # Or Microsoft 365 through Microsoft Graph (plane/teamos/mail.py), loaded into God mode › Email the same way.
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-smtp}
+      GRAPH_TENANT_ID: ${GRAPH_TENANT_ID:-}
+      GRAPH_CLIENT_ID: ${GRAPH_CLIENT_ID:-}
+      GRAPH_CLIENT_SECRET: ${GRAPH_CLIENT_SECRET:-}
+      GRAPH_SECRET_EXPIRES_ON: ${GRAPH_SECRET_EXPIRES_ON:-}
       # How many workspaces the installation may hold, 0 for no limit (plane/teamos/workspaces.py). After a change,
       # recreate the api and run the migrator, which drops Plane's cached instance answer.
       TEAMOS_MAX_WORKSPACES: ${TEAMOS_MAX_WORKSPACES:-1}

@@ -11,6 +11,10 @@ writes those rows on every migrate (apps.py).
 run_for() runs every job for one workspace, each in its own transaction: a failing job rolls back
 only its own changes, is logged, and is tried again on the next pass; the other jobs still run. One
 pass per workspace at a time: whoever runs it holds a Postgres advisory lock for it.
+
+A job that waits on another system (a hook's pull) is registered with own_transactions=True: run_for()
+opens no transaction for it, and it opens its own short ones round its writes. A lock taken in a
+transaction is held until that transaction ends, and creating a work item takes its project's.
 """
 
 from contextlib import contextmanager
@@ -32,12 +36,14 @@ SCHEDULES = {
 JOBS = {}
 
 
-def job(name):
-    """Register a function(workspace, today) as a scheduled job. What it returns is its result."""
+def job(name, own_transactions=False):
+    """Register a function(workspace, today) as a scheduled job. What it returns is its result.
+    own_transactions: the job opens its transactions itself, and run_for() wraps it in none."""
 
     def register(fn):
         if name in JOBS:
             raise ValueError(f"A job named {name!r} is registered already")
+        fn.own_transactions = own_transactions
         JOBS[name] = fn
         return fn
 
@@ -70,8 +76,11 @@ def run_for(workspace, names=None):
             if names is not None and name not in names:
                 continue
             try:
-                with transaction.atomic():
+                if getattr(fn, "own_transactions", False):
                     results[name] = fn(workspace, today)
+                else:
+                    with transaction.atomic():
+                        results[name] = fn(workspace, today)
             except Exception as exc:
                 # describe() logs an unexpected error and gives the reason, as the API would.
                 results[name] = f"failed: {describe(exc)[1]['error']}"

@@ -109,7 +109,16 @@ class NotificationViewSet(BaseViewSet, BasePaginator):
             issue_ids = (
                 IssueSubscriber.objects.filter(workspace__slug=slug, subscriber_id=request.user.id)
                 .annotate(created=Exists(Issue.objects.filter(created_by=request.user, pk=OuterRef("issue_id"))))
-                .annotate(assigned=Exists(IssueAssignee.objects.filter(pk=OuterRef("issue_id"), assignee=request.user)))
+                # TEAMOS: begin (the assignment of the work item: its own id was compared with the work item's)
+                # IssueAssignee.objects.filter(pk=OuterRef("issue_id"), assignee=request.user)
+                .annotate(
+                    assigned=Exists(
+                        IssueAssignee.objects.filter(
+                            issue_id=OuterRef("issue_id"), assignee=request.user, deleted_at__isnull=True
+                        )
+                    )
+                )
+                # TEAMOS: end
                 .filter(created=False, assigned=False)
                 .values_list("issue_id", flat=True)
             )

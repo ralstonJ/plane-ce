@@ -24,6 +24,7 @@ import type { ICycleIssuesFilter } from "@/store/issue/cycle";
 import type { IModuleIssuesFilter } from "@/store/issue/module";
 import type { IProjectIssuesFilter } from "@/store/issue/project";
 import type { IProjectViewIssuesFilter } from "@/store/issue/project-views";
+import { useTeamosCalendarDate } from "@/teamos/components/work-items/calendar-dates"; // TEAMOS: any date
 import type { TRenderQuickActions } from "../list/list-view-types";
 import { CalendarIssueBlocks } from "./issue-blocks";
 
@@ -82,11 +83,20 @@ export const CalendarDayTile = observer(function CalendarDayTile(props: Props) {
   const formattedDatePayload = renderFormattedPayloadDate(date.date);
 
   const dayTileRef = useRef<HTMLDivElement | null>(null);
+  const teamosCalendar = useTeamosCalendarDate(); // TEAMOS: the date the calendar shows
 
   // Reads the latest issues map and drop handler without re-registering the drop target
   const handleDrop = useEffectEvent((sourceData: { id: string; date: string }, destinationDate: string) => {
     const issueDetails = issues?.[sourceData?.id];
-    if (issueDetails?.start_date) {
+    // TEAMOS: begin (each date has its own reason; Plane's is the due date's)
+    const teamosRefusal = teamosCalendar.refusal(issueDetails, destinationDate);
+    if (teamosRefusal) {
+      setToast({ type: "error", title: "Error!", message: teamosRefusal });
+      return false;
+    }
+    // if (issueDetails?.start_date) {
+    if (!teamosCalendar.move && issueDetails?.start_date) {
+      // TEAMOS: end
       const issueStartDate = new Date(issueDetails.start_date);
       const targetDate = new Date(destinationDate);
       const diffInDays = differenceInCalendarDays(targetDate, issueStartDate);

@@ -21,21 +21,21 @@ page (instance.py, which sends the same request with invite_role): the save send
 (invitations.send_new). Their picture is their login's own profile picture in Plane.
 """
 
-import datetime
-
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
 
-from . import audit, invitations, jobs
-from .logins import check_email, check_login, login_state, lower, members_of, name_of, waiting
+from . import audit, invitations, jobs, names, super_admin
+from .errors import TeamosError
+from .kpis import seat_of
+from .logins import check_email, check_login, login_state, lower, members_of, members_changed, name_of, waiting
 from .models import Person, PersonHistory, Role
 from .models.org import HistoryKind
 from .permissions import workspace_today
 from .plane import WorkspaceMember
 from .rolemap import RoleMap, RuleError
-from .structure import body_of, id_in, invalid, name_in, rule
+from .structure import body_of, date_in, id_in, invalid, name_in, rule
 from .views import WorkspaceEndpoint
 
 PERSON_NAME_LIMIT = 200
@@ -86,16 +86,6 @@ def department_options(rm):
 
 
 # ---- reading the request ------------------------------------------------------------------------
-def date_in(body, field):
-    value = body.get(field)
-    if value in (None, ""):
-        return None
-    try:
-        return datetime.date.fromisoformat(str(value))
-    except ValueError:
-        raise invalid(field, f"{field} must be a date (YYYY-MM-DD), not {value!r}.") from None
-
-
 def is_review(request):
     return request.query_params.get("review") == "1"
 
@@ -111,12 +101,16 @@ class People:
         self.rolemap = rolemap or RoleMap.load(workspace.id, self.today)
         self.members = members_of(workspace)
         self.can_edit = access.edits_chart
+        # A workspace admin places people too: role, reporting role and manager (ADR 0020).
+        self.can_place = access.assigns_designations
         me = next((p for p in self.rolemap.people.values() if p["user_id"] == access.user.id), None)
         self.me_id = me["id"] if me else None
 
     def status(self, person):
         if person["id"] in self.rolemap.active:
             return "active"
+        if self.rolemap.is_waiting(person):
+            return "invited"  # in the chart once they join
         return "upcoming" if self.rolemap.is_upcoming(person) else "left"
 
     def visible(self, person):
@@ -141,7 +135,9 @@ class People:
         """Who they report to: today, or on the day they start."""
         if person["role_id"] not in self.rolemap.roles:
             return None
-        return self.rolemap.resolve_holder(self.rolemap.reporting_role_id(person), exclude_id=person["id"])
+        return self.rolemap.chosen_manager(person) or self.rolemap.resolve_holder(
+            self.rolemap.reporting_role_id(person), exclude_id=person["id"]
+        )
 
     def view(self, person, full=True):
         rm = self.rolemap
@@ -166,6 +162,7 @@ class People:
             "level": {"id": role["level_id"], "name": rm.level_name(role["level_id"])} if role else None,
             "reporting_role": {"id": reporting, "name": rm.roles[reporting]["name"]} if reporting else None,
             "reports_to_role_id": person["reports_to_role_id"] if person["reports_to_role_id"] in rm.roles else None,
+            "reports_to_person_id": manager["id"] if manager and rm.chosen_manager(person) else None,
             "manager": self.view(manager, full=False) if manager else None,
             "start_date": person["start_date"],
             "end_date": person["end_date"],
@@ -186,14 +183,16 @@ class People:
         )
         out = {
             "can_edit": self.can_edit,
+            "can_place": self.can_place,
             "edit_refusal": self.access.chart_refusal(),
             "today": self.today,
             # Who reads it, in the chart or not (a parked login, or a workspace admin outside the chart).
             "me_id": self.me_id,
             "people": [self.view(p) for p in people],
         }
-        if self.can_edit:
+        if self.can_place:
             out["roles"] = role_options(rm)
+        if self.can_edit:
             linked = {p["user_id"] for p in rm.people.values() if p["user_id"]}
             people_by_id = rm.people
             out["planned_moves"] = [
@@ -226,6 +225,8 @@ class People:
                     **self.view(person, full=False),
                     "level": {"id": level_id, "name": rm.level_name(level_id), "rank": rank.get(level_id)},
                     "manager_id": managers.get(person["id"]),
+                    # Chosen by hand, not by the role map: "Whoever the role map says" is a move for them.
+                    "manager_chosen": rm.chosen_manager(person) is not None,
                 }
             )
         return {
@@ -251,6 +252,10 @@ class People:
         team = rm.department_members(department_id) if department_id else []
         return {
             "can_edit": self.can_edit,
+            "can_place": self.can_place,
+            # Whether the page links to this person's goals and marks: their own, or anyone's for those who see
+            # everyone's (kpis.Seat).
+            "reads_goals": seat_of(self.access).reads_person(person["id"]),
             "person": view,
             "department_path": rm.department_path(department_id) if department_id else [],
             "reports": [self.view(p, full=False) for p in sorted(rm.reports_of(person["id"]), key=by_name)],
@@ -309,10 +314,12 @@ def current_place(rolemap, person):
     touch it."""
     if person["role_id"] not in rolemap.roles:
         return None
+    chosen = rolemap.chosen_manager(person)
+    chosen_id = chosen["id"] if chosen else None
     try:
-        return rolemap.preview_person(person["role_id"], person["reports_to_role_id"], person["id"])
+        return rolemap.preview_person(person["role_id"], person["reports_to_role_id"], person["id"], chosen_id)
     except RuleError:
-        return rolemap.preview_person(person["role_id"], None, person["id"])
+        return rolemap.preview_person(person["role_id"], None, person["id"], chosen_id)
 
 
 def pending_moves(workspace):
@@ -403,20 +410,33 @@ def apply_planned_moves(workspace, today):
 
 
 # ---- the views ----------------------------------------------------------------------------------
-# What a workspace admin may send when they only give someone a role (AXX-92): no reporting line of their own and
-# no start date, which change the chart and stay the instance admin's.
-ASSIGNING_FIELDS = {"user_id", "email", "full_name", "role_id", "invite_role", "reports_to_role_id"}
+# What a workspace admin may send when they place someone (AXX-92, ADR 0020): a role, a reporting role of their
+# own and a manager chosen by hand. A start date stays the instance admin's.
+ASSIGNING_FIELDS = {
+    "user_id",
+    "email",
+    "full_name",
+    "role_id",
+    "invite_role",
+    "reports_to_role_id",
+    "reports_to_person_id",
+    # A super user (ADR 0023): only the super admin may tick it, and super_admin.check_ticked says so.
+    super_admin.FIELD,
+}
+# What a workspace admin may change on someone already in the chart: where they sit, today. Their name, email,
+# login, dates and planned moves stay the instance admin's.
+PLACING_FIELDS = {"role_id", "reports_to_role_id", "reports_to_person_id"}
 
 
 def only_assigning(body, allowed=ASSIGNING_FIELDS):
-    """The body gives a role and nothing an editor of the chart alone may change."""
-    return set(body) <= allowed and body.get("reports_to_role_id") in (None, "")
+    """The body places someone and changes nothing an editor of the chart alone may change."""
+    return set(body) <= allowed
 
 
 class PeopleEndpoint(WorkspaceEndpoint):
     def editing(self, assigning=False):
         """The workspace and its role map, once the user may change them: the instance admin; or, when the
-        change only gives someone a role (assigning), an admin of the workspace too."""
+        change only places someone (assigning: role, reporting role, manager), an admin of the workspace too."""
         if assigning:
             self.access.require_designation_assigner()
         else:
@@ -430,12 +450,12 @@ class PeopleEndpoint(WorkspaceEndpoint):
             raise invalid(None, "There is no such person in this workspace's chart.", "not_found", 404)
         return person
 
-    def placing(self, body, rolemap, role_id, reports_to, person_id=None, current_role_id=None):
+    def placing(self, body, rolemap, role_id, reports_to, person_id=None, current_role_id=None, manager_id=None):
         """The review of where a person lands; a reporting role that says what the role map says is
         stored as none, so the person keeps following the role map. A deactivated role is refused unless
         they already hold it (current_role_id)."""
         rule(rolemap.check_assignable, role_id, current_role_id)
-        preview = rule(rolemap.preview_person, role_id, reports_to, person_id)
+        preview = rule(rolemap.preview_person, role_id, reports_to, person_id, manager_id)
         if reports_to == preview["default_reports_to_role_id"]:
             reports_to = None
         return preview, reports_to
@@ -476,7 +496,10 @@ class PeopleList(PeopleEndpoint):
 
     @transaction.atomic
     def post(self, request, slug):
-        body = body_of(request)
+        return self.add(request, body_of(request), is_review(request))
+
+    def add(self, request, body, review):
+        """Add one person (the body above); with review, only check it and answer {"review": …}."""
         workspace, rolemap = self.editing(assigning=only_assigning(body))
         members = members_of(workspace)
         user_id = id_in(body, "user_id")
@@ -498,6 +521,10 @@ class PeopleList(PeopleEndpoint):
                 "user_id",
                 "Choose who to add: a member of the workspace who is not in the chart yet, or someone invited to it.",
             )
+        # A super user is someone new, invited as Admin, by the super admin (ADR 0023).
+        super_user = super_admin.check_ticked(request.user, body)
+        if super_user and invite is None:
+            raise invalid(super_admin.FIELD, "Only someone new you invite can be made a super user.")
         if user is not None and not body.get("full_name"):
             name = name_of(user)
         else:
@@ -505,9 +532,12 @@ class PeopleList(PeopleEndpoint):
         role_id = id_in(body, "role_id")
         if role_id is None:
             raise invalid("role_id", "Choose the person's role.")
-        preview, reports_to = self.placing(body, rolemap, role_id, id_in(body, "reports_to_role_id"))
+        manager_id = id_in(body, "reports_to_person_id")
+        preview, reports_to = self.placing(
+            body, rolemap, role_id, id_in(body, "reports_to_role_id"), manager_id=manager_id
+        )
         start = date_in(body, "start_date") or rolemap.today
-        if is_review(request):
+        if review:
             return Response(
                 {
                     "review": {
@@ -529,7 +559,7 @@ class PeopleList(PeopleEndpoint):
             )
 
         if invite:
-            invitations.send_new(workspace, request, *invite)
+            invitations.send_new(workspace, request, *invite, full_name=name, instance_admin=super_user)
 
         person = Person.objects.create(
             workspace=workspace,
@@ -538,6 +568,7 @@ class PeopleList(PeopleEndpoint):
             email=email,
             role_id=role_id,
             reports_to_role_id=reports_to,
+            reports_to_person_id=manager_id,
             start_date=start,
         )
         self.history(workspace, person.id, HistoryKind.JOIN, rolemap, role_id, reports_to, start)
@@ -557,6 +588,71 @@ class PeopleList(PeopleEndpoint):
         return self.answer(person.id, status.HTTP_201_CREATED)
 
 
+INVITE_LIMIT = 50
+
+
+class PeopleInvite(PeopleList):
+    """POST .../people/invite/: invite several people at once, as Plane's Invite form does, and place each
+    in the chart as inviting one person does (Members › Add member). Each row is allowed as PeopleList's
+    add allows it: the instance admin places someone fully; an admin of the workspace gives a role and
+    nothing else of the chart. Body:
+    {"people": [{email, invite_role, full_name, role_id, reports_to_role_id, start_date, instance_admin}, …]}
+    (instance_admin: a super user, from the super admin only, ADR 0023). A row with a
+    role_id is invited and added to the chart (PeopleList's add, with invite_role); a row without one is only
+    invited. All or none: a refusal names the row, and nothing is sent. ?review=1 checks every row and
+    answers {"reviews": [the review, or null for a row only invited, …]}."""
+
+    @transaction.atomic
+    def post(self, request, slug):
+        rows = body_of(request).get("people")
+        if not isinstance(rows, list) or not rows:
+            raise invalid("people", "Add at least one person to invite.")
+        if len(rows) > INVITE_LIMIT:
+            raise invalid("people", f"Invite at most {INVITE_LIMIT} people at once.")
+        seen = {}
+        for number, row in enumerate(rows, start=1):
+            email = str(row.get("email") or "").strip().lower() if isinstance(row, dict) else ""
+            if email and email in seen:
+                raise invalid("people", f"{email} is in the list twice (people {seen[email]} and {number}).")
+            seen[email] = number
+        review = is_review(request)
+        reviews, added = [], []
+        for number, row in enumerate(rows, start=1):
+            if not isinstance(row, dict):
+                raise invalid("people", f"Person {number} is not an object.")
+            try:
+                if row.get("role_id"):
+                    answer = self.add(request, {**row, "user_id": None}, review)
+                    reviews.append(answer.data["review"] if review else None)
+                    if not review:
+                        added.append(answer.data["person"]["id"])
+                else:
+                    email, access = invitations.check_new(
+                        self.access.workspace, request.user, row.get("email"), row.get("invite_role")
+                    )
+                    super_user = super_admin.check_ticked(request.user, row)
+                    reviews.append(None)
+                    if not review:
+                        invitations.send_new(
+                            self.access.workspace,
+                            request,
+                            email,
+                            access,
+                            origin="",
+                            full_name=row.get("full_name") or "",
+                            instance_admin=super_user,
+                        )
+            except TeamosError as exc:
+                who = str(row.get("email") or "").strip() or f"person {number}"
+                raise TeamosError(
+                    f"{who}: {exc.detail}", code=exc.get_codes(), status=exc.status_code, row=number
+                ) from None
+        if review:
+            transaction.set_rollback(True)  # a review sends nothing
+            return Response({"reviews": reviews}, status=status.HTTP_200_OK)
+        return Response({"invited": len(rows), "added": added}, status=status.HTTP_201_CREATED)
+
+
 class PersonDetail(PeopleEndpoint):
     """GET .../people/<id>/: a person's profile. PATCH: change their name, email, login (user_id; null
     takes it off, and it is not linked again by email), start date, role, reporting role (with
@@ -573,7 +669,7 @@ class PersonDetail(PeopleEndpoint):
     @transaction.atomic
     def patch(self, request, slug, person_id):
         body = body_of(request)
-        workspace, rolemap = self.editing(assigning=only_assigning(body, {"role_id"}))
+        workspace, rolemap = self.editing(assigning=only_assigning(body, PLACING_FIELDS))
         today = rolemap.today
         person = self.person(rolemap, person_id)
         fields, notes = {}, []
@@ -587,7 +683,7 @@ class PersonDetail(PeopleEndpoint):
             fields["start_date"] = start
         members = members_of(workspace)
         if "email" in body:
-            given = (body.get("email") or "").strip()
+            given = str(body.get("email") or "").strip()
             if lower(given) != lower(person["email"]):
                 given, _ = check_email(workspace, rolemap, given, person["id"], members)
                 # A new address is a new question: the login that joins with it is linked again.
@@ -631,14 +727,24 @@ class PersonDetail(PeopleEndpoint):
             reports_to = None  # a new role follows the role map unless told otherwise
         else:
             reports_to = person["reports_to_role_id"]
+        manager_changed = "reports_to_person_id" in body
+        manager_id = id_in(body, "reports_to_person_id") if manager_changed else person["reports_to_person_id"]
+        if manager_changed and manager_id == person["reports_to_person_id"]:
+            manager_changed = False
         old_reports_to = person["reports_to_role_id"]
         old_role = rolemap.roles.get(person["role_id"])
         if old_role and old_reports_to == old_role["reports_to_role_id"]:
             old_reports_to = None
         if placing:
-            preview, reports_to = self.placing(body, rolemap, role_id, reports_to, person["id"], person["role_id"])
+            # A manager chosen earlier, and not changed now, holds only while they are above the new role.
+            kept = manager_id if manager_changed or rolemap.chosen_manager({**person, "role_id": role_id}) else None
+            preview, reports_to = self.placing(
+                body, rolemap, role_id, reports_to, person["id"], person["role_id"], manager_id=kept
+            )
         else:
-            preview = current_place(rolemap, person)
+            if manager_changed:
+                rule(rolemap.check_person_manager, role_id, manager_id, person["id"])
+            preview = current_place(rolemap, {**person, "reports_to_person_id": manager_id})
             if preview is None and end_changed and (end is None or end > today):
                 raise invalid(
                     "role_id",
@@ -702,6 +808,12 @@ class PersonDetail(PeopleEndpoint):
                     notes.append("the planned role change after it is cancelled")
                 if end <= today:
                     Role.objects.filter(acting_person_id=person["id"]).update(acting_person=None)
+        if manager_changed:
+            fields["reports_to_person_id"] = manager_id
+            if manager_id:
+                notes.append(f"manager chosen: {rolemap.people[manager_id]['full_name']}")
+            else:
+                notes.append("manager follows the role map again")
         if fields.get("full_name") not in (None, person["full_name"]):
             notes.append(f'renamed from "{person["full_name"]}"')
         if fields.get("start_date") not in (None, person["start_date"]):
@@ -716,6 +828,11 @@ class PersonDetail(PeopleEndpoint):
         changed = {key: value for key, value in fields.items() if person.get(key) != value}
         if changed:
             Person.objects.filter(id=person["id"]).update(**changed, updated_at=timezone.now())
+            members_changed(self.access.workspace.id)
+        if "full_name" in changed:  # their login's first and last name in Plane follow the chart (ADR 0024)
+            names.copy_to_login(
+                request, self.access.workspace, fields.get("user_id", person["user_id"]), changed["full_name"]
+            )
         if notes:
 
             def text(value):

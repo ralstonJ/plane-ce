@@ -1,3 +1,89 @@
+<!-- TEAMOS: begin (how to set up TeamOS from this repository, first on the page GitHub shows) -->
+
+# Getting started with TeamOS
+
+Run every command from the repository root.
+
+## 1. Set the three values in the env file
+
+In `teamos/deploy/plane.env` you set three values yourself:
+
+- `SECRET_KEY` and `LIVE_SERVER_SECRET_KEY`: run this once for each key and paste in what it prints:
+
+  ```bash
+  openssl rand -hex 32
+  ```
+
+- `TEAMOS_ADMIN_EMAIL` and `TEAMOS_ADMIN_PASSWORD`: the super admin's address and first password (the service provider's instance admin). The api makes this account when it starts. The password must be strong; change it in the app after you sign in, then clear it here. `TEAMOS_ADMIN_FIRST_NAME` and `TEAMOS_ADMIN_LAST_NAME` are optional.
+
+Never paste the keys into a commit, an issue or a chat.
+
+### The mail settings
+
+Invitations and sign-in codes are sent by email, so the server must know how to send mail. Set these in `teamos/deploy/plane.env` before you start the containers:
+
+```
+EMAIL_HOST=smtp.gmail.com
+EMAIL_HOST_USER=you@example.com
+EMAIL_HOST_PASSWORD=
+EMAIL_PORT=587
+EMAIL_USE_TLS=1
+EMAIL_USE_SSL=0
+EMAIL_FROM=you@example.com
+```
+
+- `EMAIL_HOST` and `EMAIL_PORT`: your SMTP server. For Gmail, use `smtp.gmail.com` on port 587.
+- `EMAIL_HOST_USER`: the account that signs in to the SMTP server.
+- `EMAIL_HOST_PASSWORD`: that account's SMTP password. For Gmail, use an app password (Google Account › Security › App passwords), not your normal password. Never commit it, since it stays only in `plane.env`, which git ignores.
+- `EMAIL_USE_TLS=1` with `EMAIL_USE_SSL=0`: STARTTLS on port 587. For port 465, swap them (`EMAIL_USE_TLS=0`, `EMAIL_USE_SSL=1`).
+- `EMAIL_FROM`: the sender address on the emails. With Gmail, use the same address as `EMAIL_HOST_USER`.
+
+Without these, no invitation or sign-in code can be sent.
+
+## 2. Build the images
+
+```bash
+teamos/deploy/build-images.sh
+```
+
+This builds `web`, `admin` and `backend`, tagged `dev`. Docker must be running. The first build takes several minutes. After a code change, you can rebuild one image only, for example `teamos/deploy/build-images.sh dev backend`.
+
+## 3. Start the containers
+
+```bash
+docker compose -f deployments/cli/community/docker-compose.yml \
+     -f teamos/deploy/docker-compose.teamos.yml --env-file teamos/deploy/plane.env up -d
+```
+
+Check that they are up:
+
+```bash
+docker compose -f deployments/cli/community/docker-compose.yml \
+     -f teamos/deploy/docker-compose.teamos.yml --env-file teamos/deploy/plane.env ps
+```
+
+`migrator` runs Plane's migrations and ours, then exits: that is expected. If the stack was already running, `up -d` recreates the containers with the new values. A new `SECRET_KEY` signs everyone out.
+
+## 4. Sign in to God mode as the super admin
+
+The api made the super admin from `TEAMOS_ADMIN_EMAIL` and `TEAMOS_ADMIN_PASSWORD` when it started, so there is no setup form. Open http://localhost/god-mode/ and sign in with that address and password. If the sign-in page does not show, the api's log says why no super admin was made (a setting missing, or a password too weak): fix `plane.env` and run `up -d` again.
+
+## 5. Set up email (SMTP)
+
+In God mode, click **Email** in the sidebar and enter your SMTP server's details. Do this before anything else: people sign in to the web app with a code sent by email, so until email works nobody can sign in there.
+
+## 6. Create the workspace (the company)
+
+In God mode, click **Workspaces** in the sidebar, then **Create workspace**. One workspace is one company. Workspaces can be created only here, never from the web app.
+
+## 7. Sign in to the web app
+
+Open http://localhost and sign in as the super admin (`TEAMOS_ADMIN_EMAIL`), with the password or with a code emailed to that address.
+
+The company is ready. Invite its people from the workspace (Settings › Members). To give the company its own super user, invite them as Admin and tick **Super user (instance admin)**: when they accept, they become an instance admin too. Only the super admin sees that tick. Then set up the structure in the TeamOS pages.
+
+<!-- TEAMOS: end -->
+
 <br /><br />
 
 <p align="center">

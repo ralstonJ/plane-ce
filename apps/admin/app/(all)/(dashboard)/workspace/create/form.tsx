@@ -22,6 +22,7 @@ import { setToast } from "@plane/blocks/toast";
 // hooks
 import { useWorkspace } from "@/hooks/store";
 import { reasonOf } from "@/teamos/components/page-error"; // TEAMOS: the server's reason
+import { TeamosCompanyFields, useTeamosCompanyFields } from "@/teamos/components/company-fields"; // TEAMOS: company
 
 const instanceWorkspaceService = new InstanceWorkspaceService();
 
@@ -42,6 +43,7 @@ export function WorkspaceCreateForm() {
   });
   // store hooks
   const { createWorkspace } = useWorkspace();
+  const teamosCompany = useTeamosCompanyFields(); // TEAMOS: the company's time zone, industry, working week
   // form info
   const {
     handleSubmit,
@@ -66,7 +68,10 @@ export function WorkspaceCreateForm() {
       .then(async (res) => {
         if (res.status === true && !RESTRICTED_URLS.includes(formData.slug)) {
           setSlugError(false);
-          await createWorkspace(formData)
+          // TEAMOS: begin (the company's answers go with Plane's fields: company.py)
+          // await createWorkspace(formData)
+          await createWorkspace({ ...formData, ...teamosCompany.payload })
+            // TEAMOS: end
             // oxlint-disable-next-line promise/always-return -- TEAMOS: Plane's own line; the commit hook lints the whole file
             .then(async () => {
               setToast({
@@ -212,13 +217,17 @@ export function WorkspaceCreateForm() {
           </div>
         </div>
       </div>
+      <TeamosCompanyFields company={teamosCompany} /* TEAMOS: the company's questions, under Plane's */ />
       <div className="flex max-w-4xl items-center gap-4 py-1">
         <Button
           variant="primary"
           size="md"
           stretch="auto"
           onClick={handleSubmit(handleCreateWorkspace)}
-          disabled={!isValid}
+          // TEAMOS: begin (also waits for the company's industry, time zone and working days)
+          // disabled={!isValid}
+          disabled={!isValid || !teamosCompany.ready}
+          // TEAMOS: end
           loading={isSubmitting}
           label={isSubmitting ? "Creating workspace" : "Create workspace"}
         />

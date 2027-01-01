@@ -11,11 +11,15 @@ import { Select } from "@plane/blocks/select";
 import { SPREADSHEET_PROPERTY_DETAILS } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import type { IIssueDisplayProperties } from "@plane/types";
+import { useTeamosColumnOptions } from "@/teamos/components/work-items/table-columns"; // TEAMOS: the template fields as columns
 // local imports
 import { SpreadSheetPropertyIcon } from "./issue-layouts/utils";
 
 type TColumnOption = {
-  key: keyof IIssueDisplayProperties;
+  // TEAMOS: begin (the template fields as columns)
+  // key: keyof IIssueDisplayProperties;
+  key: keyof IIssueDisplayProperties | `teamos:${string}`;
+  // TEAMOS: end
   label: string;
   icon: string | undefined;
 };
@@ -38,7 +42,12 @@ export const SpreadsheetColumnsToggle = observer(function SpreadsheetColumnsTogg
   // i18n
   const { t } = useTranslation();
 
-  const options: TColumnOption[] = columns
+  const teamosColumns = useTeamosColumnOptions(); // TEAMOS: the template fields as columns
+
+  // TEAMOS: begin (Plane's columns keep their own type beside the template fields)
+  // const options: TColumnOption[] = columns
+  const options: (TColumnOption & { key: keyof IIssueDisplayProperties })[] = columns
+    // TEAMOS: end
     .filter((key) => key !== "estimate" || isEstimateEnabled)
     .map((key) => {
       const details = SPREADSHEET_PROPERTY_DETAILS[key];
@@ -63,9 +72,17 @@ export const SpreadsheetColumnsToggle = observer(function SpreadsheetColumnsTogg
   return (
     <Select<TColumnOption>
       multiple
-      valueIds={selectedKeys}
-      onChange={handleChange}
-      getValues={() => options}
+      // TEAMOS: begin (the template fields as columns, after Plane's)
+      // valueIds={selectedKeys}
+      // onChange={handleChange}
+      // getValues={() => options}
+      valueIds={[...selectedKeys, ...teamosColumns.selected]}
+      onChange={(nextKeys: string[]) => {
+        handleChange(nextKeys);
+        teamosColumns.change(nextKeys);
+      }}
+      getValues={() => [...options, ...teamosColumns.options]}
+      // TEAMOS: end
       getOptionValue={(option) => option.key}
       getOptionLabel={(option) => option.label}
       getOptionIcon={(option) =>

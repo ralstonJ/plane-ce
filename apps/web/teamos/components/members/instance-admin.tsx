@@ -5,7 +5,7 @@
 
 /**
  * The instance admin's place in Plane's Members settings (apps/web/components/workspace/settings/member-columns.tsx,
- * marked lines): their row says "Instance admin", has no role select and no menu (Remove, Leave), since the server
+ * marked lines): their row says "Instance admin" ("Super admin" for the service provider's, ADR 0023), has no role select and no menu (Remove, Leave), since the server
  * refuses all three (apps/api/plane/teamos/members.py). In a project's Members settings
  * (apps/web/components/project/settings/member-columns.tsx, marked lines) their row has the same badge and no menu;
  * their project role stays Plane's. When the list cannot be read, the page stays as Plane has it, and the server
@@ -35,7 +35,8 @@ export const TEAMOS_INSTANCE_ADMIN_PROJECT_LOCKED = "The instance admin cannot b
 export const TEAMOS_ADMIN_SUPER_USER_ONLY =
   "Only the super user (the instance admin) can change or deactivate an admin.";
 
-function useInstanceAdminsAnswer(workspaceSlug: string) {
+/** GET …/instance-admins/: who the instance admins are, and whether the reader is the super user. */
+export function useInstanceAdminsAnswer(workspaceSlug: string) {
   const { data } = useSWR(
     workspaceSlug ? `TEAMOS_INSTANCE_ADMINS_${workspaceSlug}` : null,
     () => service.instanceAdmins(workspaceSlug),
@@ -85,6 +86,11 @@ export function useTeamosReactivate() {
   };
 }
 
+/** Whether the signed-in user is the super admin, who alone invites a super user (ADR 0023). */
+export function useTeamosIsSuperAdmin(workspaceSlug: string): boolean {
+  return useInstanceAdminsAnswer(workspaceSlug)?.is_super_admin === true;
+}
+
 /** Whether this member's place is locked: they are an instance admin. */
 export function useTeamosLockedMember(workspaceSlug: string, userId: string): boolean {
   return useTeamosInstanceAdmins(workspaceSlug).has(userId);
@@ -100,10 +106,12 @@ export function TeamosInstanceAdminBadge({
   userId: string;
   reason?: string;
 }) {
-  if (!useTeamosLockedMember(workspaceSlug, userId)) return null;
+  const answer = useInstanceAdminsAnswer(workspaceSlug);
+  if (!(answer?.user_ids ?? []).includes(userId)) return null;
+  const isSuperAdmin = (answer?.super_admin_ids ?? []).includes(userId);
   return (
     <span className="flex shrink-0" title={reason}>
-      <Badge variant="neutral" size="sm" label="Instance admin" />
+      <Badge variant="neutral" size="sm" label={isSuperAdmin ? "Super admin" : "Instance admin"} />
     </span>
   );
 }

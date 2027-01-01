@@ -10,7 +10,9 @@ import { useRouter } from "next/navigation";
 import useSWR from "swr";
 import { Tab, Tabs, TabsList, TabsPanel } from "@makeplane/propel/components/tabs";
 import { PageHead } from "@/components/core/page-title";
+import { ExportButton, ImportButton } from "@/teamos/components/setup-file";
 import { levelWords } from "@/teamos/components/structure/common";
+import { setupFileService } from "@/teamos/services/setup-file.service";
 import { StructureDepartments } from "@/teamos/components/structure/departments";
 import { StructureLevels } from "@/teamos/components/structure/levels";
 import { StructureLogs } from "@/teamos/components/structure/logs";
@@ -112,7 +114,6 @@ function StructurePage() {
   const view: TRolesView = searchParams.get("view") === "list" ? "list" : "lines";
   const { getStructure, getError, fetchStructure } = useTeamosStructure();
   useSWR(slug ? `TEAMOS_STRUCTURE_${slug}` : null, () => fetchStructure(slug), {
-    revalidateIfStale: false,
     revalidateOnFocus: false,
   });
   const structure = getStructure(slug);
@@ -128,12 +129,22 @@ function StructurePage() {
     <>
       <PageHead title="Org structure" />
       <div className="flex size-full flex-col gap-6 overflow-y-auto p-6">
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-2">
           <h1 className="text-h4-semibold text-primary">Org structure</h1>
-          <p className="max-w-2xl text-body-sm-regular text-secondary">
-            The company&apos;s roles, each under the role it reports to. People hold roles; the org chart follows from
-            who reports to whom.
-          </p>
+          {structure?.can_edit && (
+            <div className="flex flex-wrap gap-2">
+              <ExportButton
+                what="the org structure"
+                fileName="org-structure"
+                onExport={() => setupFileService.ofWorkspace(slug, "structure")}
+              />
+              <ImportButton
+                what="an org structure"
+                onImport={(file) => setupFileService.intoWorkspace(slug, "structure", file)}
+                onDone={() => void fetchStructure(slug)}
+              />
+            </div>
+          )}
         </div>
         {!structure && error && (
           <p role="alert" className="text-body-sm-regular text-danger-primary">

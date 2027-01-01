@@ -11,6 +11,7 @@ import type { TIssue, TPaginationData } from "@plane/types";
 import { renderFormattedPayloadDate } from "@plane/utils";
 // helpers
 import { useIssuesStore } from "@/hooks/use-issue-layout-store";
+import { useTeamosCalendarDate } from "@/teamos/components/work-items/calendar-dates"; // TEAMOS: any date
 import type { TRenderQuickActions } from "../list/list-view-types";
 import { CalendarIssueBlockRoot } from "./issue-block-root";
 import { CalendarQuickAddIssueActions } from "./quick-add-issue-actions";
@@ -52,6 +53,7 @@ export const CalendarIssueBlocks = observer(function CalendarIssueBlocks(props: 
   } = props;
   const formattedDatePayload = renderFormattedPayloadDate(date);
   const { t } = useTranslation();
+  const teamosCalendar = useTeamosCalendarDate(); // TEAMOS: the date the calendar shows
 
   const {
     issues: { getGroupIssueCount, getPaginationData, getIssueLoader },
@@ -88,12 +90,18 @@ export const CalendarIssueBlocks = observer(function CalendarIssueBlocks(props: 
         </div>
       )}
 
-      {enableQuickIssueCreate && !disableIssueCreation && !readOnly && (
+      {/* TEAMOS: begin (not on a day it was created, updated or completed) */}
+      {/* {enableQuickIssueCreate && !disableIssueCreation && !readOnly && ( */}
+      {teamosCalendar.canAdd && enableQuickIssueCreate && !disableIssueCreation && !readOnly && (
+        // TEAMOS: end
         <div className="border-b border-subtle px-1 py-1 md:border-none md:px-2">
           <CalendarQuickAddIssueActions
-            prePopulatedData={{
-              target_date: formattedDatePayload,
-            }}
+            // TEAMOS: begin (the date the calendar shows)
+            // prePopulatedData={{
+            //   target_date: formattedDatePayload,
+            // }}
+            prePopulatedData={teamosCalendar.newWorkItem(formattedDatePayload)}
+            // TEAMOS: end
             quickAddCallback={quickAddCallback}
             addIssuesToView={addIssuesToView}
             isEpic={isEpic}

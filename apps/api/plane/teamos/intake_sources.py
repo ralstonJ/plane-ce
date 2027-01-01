@@ -25,6 +25,7 @@ import hashlib
 import hmac
 import json
 import re
+import time
 from urllib.parse import urlencode, urlsplit
 
 from django.conf import settings
@@ -41,7 +42,9 @@ NOTION_EVENTS = ("page.created", "page.properties_updated", "page.content_update
 PULL_EVERY_MIN, PULL_EVERY_DEFAULT, PULL_EVERY_MAX = 5, 15, 24 * 60  # minutes between pulls
 MAX_PAGES = 10  # pages a pull reads from the source at most; the next pull goes on from there
 PAGE_SIZE = 100
-FETCH_TIMEOUT = 20  # seconds
+FETCH_TIMEOUT = 20  # seconds, to connect and between two parts of the answer
+FETCH_DEADLINE = 60  # seconds for the whole answer: a source that trickles it is cut off
+CHUNK = 64 * 1024
 MAX_RESPONSE = 5 * 1024 * 1024  # bytes a source may answer with
 HEADER_NAME = re.compile(r"^[A-Za-z0-9-]{1,100}$")
 PATH = re.compile(r"^[^{}\s]{1,200}$")
@@ -165,6 +168,30 @@ def a_url(value):
     return text
 
 
+NOT_OVER_HTTP = (
+    "Pull: the hook's credentials are only sent to an address that starts https://. Change the address, or "
+    "remove the credentials."
+)
+
+
+def site_of(url):
+    """(scheme, host, port) of an address, the port being the scheme's own when none is written: what
+    credentials were given for. None for no address."""
+    if not url:
+        return None
+    parts = urlsplit(str(url))
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    return parts.scheme, (parts.hostname or "").lower(), port or {"https": 443, "http": 80}.get(parts.scheme)
+
+
+def carries_credentials_safely(url):
+    """Whether credentials may go to this address: https only. On plain http anyone on the way reads them."""
+    return site_of(url)[0] == "https"
+
+
 def notion_id(value, what):
     """A Notion id from an id or a link to the page or database: its 32 hex digits, dashed as Notion writes it."""
     found = NOTION_ID.search(str(value or "").replace("-", ""))
@@ -226,7 +253,8 @@ def signature_ok(hook, raw, headers):
         return False
     digest = hmac.new(key.encode("utf-8"), raw, hashlib.sha256).digest()
     wanted = base64.b64encode(digest).decode() if scheme.get("encoding") == "base64" else digest.hex()
-    return hmac.compare_digest(given[len(prefix) :].strip(), wanted)
+    # As bytes: compare_digest refuses a str with characters beyond ASCII, which a header can carry.
+    return hmac.compare_digest(given[len(prefix) :].strip().encode("utf-8"), wanted.encode("ascii"))
 
 
 def notion_verification(hook, payload):
@@ -314,6 +342,32 @@ def notion_record(page):
 
 
 # ---- fetching ---------------------------------------------------------------------------------------
+def read_capped(response, host):
+    """The answer's body, read as it comes: refused once it passes MAX_RESPONSE, or takes over FETCH_DEADLINE
+    seconds in all, so a source can neither fill the memory nor hold a worker."""
+    too_big = SourceError(f"{host} answered with more than {MAX_RESPONSE // (1024 * 1024)} MB.")
+    try:
+        if int(response.headers.get("Content-Length") or 0) > MAX_RESPONSE:
+            raise too_big
+    except ValueError:
+        pass
+    deadline = time.monotonic() + FETCH_DEADLINE
+    parts, size = [], 0
+    try:
+        for part in response.iter_content(CHUNK):
+            size += len(part)
+            if size > MAX_RESPONSE:
+                raise too_big
+            if time.monotonic() > deadline:
+                raise SourceError(f"{host} took more than {FETCH_DEADLINE} seconds to answer.")
+            parts.append(part)
+    except SourceError:
+        raise
+    except Exception as problem:  # requests' network errors while reading
+        raise SourceError(f"{host} did not answer: {type(problem).__name__}.") from None
+    return b"".join(parts)
+
+
 def fetch_json(method, url, headers, body=None):
     """The source's answer as JSON, through Plane's SSRF-safe fetch. Raises SourceError with the reason."""
     host = urlsplit(url).hostname or url
@@ -326,13 +380,16 @@ def fetch_json(method, url, headers, body=None):
             headers={"Accept": "application/json", **headers},
             timeout=FETCH_TIMEOUT,
             json=body,
+            stream=True,
         )
     except ValueError as problem:  # an address inside the network, or not an address
         raise SourceError(f"{host} cannot be reached from here: {problem}.") from None
     except Exception as problem:  # requests' network errors
         raise SourceError(f"{host} did not answer: {type(problem).__name__}.") from None
-    if len(response.content or b"") > MAX_RESPONSE:
-        raise SourceError(f"{host} answered with more than {MAX_RESPONSE // (1024 * 1024)} MB.")
+    try:
+        content = read_capped(response, host)
+    finally:
+        response.close()
     if response.status_code in (401, 403):
         raise SourceError(
             f"{host} refused the hook's credentials ({response.status_code}): check them, and what they may read."
@@ -340,9 +397,9 @@ def fetch_json(method, url, headers, body=None):
     if response.status_code == 404:
         raise SourceError(f"{host} has nothing at that address (404), or the credentials may not read it.")
     if response.status_code >= 400:
-        raise SourceError(f"{host} answered {response.status_code}: {response.text[:300]}")
+        raise SourceError(f"{host} answered {response.status_code}: {content[:300].decode('utf-8', 'replace')}")
     try:
-        return response.json()
+        return json.loads(content)
     except ValueError:
         raise SourceError(f"{host} did not answer with JSON.") from None
 
@@ -396,6 +453,12 @@ def with_since(value, since):
     return value
 
 
+def more_to_read(hook):
+    """Whether the hook's last pull stopped at MAX_PAGES with more of the source to read: the next pull goes on
+    from there (the cursor it kept), and until then the work items are those of the source's first part only."""
+    return bool((hook.pull_state or {}).get("cursor"))
+
+
 def pull_pages(hook):
     """Yield (records, state) for each page the source gives, at most MAX_PAGES. state is what the next pull
     starts from, once every record before it is handled."""
@@ -433,6 +496,8 @@ def pull_pages(hook):
                 return
         return
     creds = credentials_of(hook)
+    if creds.get("header") and not carries_credentials_safely(pull["url"]):
+        raise SourceError(NOT_OVER_HTTP)
     headers = {creds["header"]: creds["value"]} if creds.get("header") else {}
     cursor = state.get("cursor")
     for _ in range(MAX_PAGES):

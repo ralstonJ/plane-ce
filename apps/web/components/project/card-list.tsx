@@ -20,6 +20,7 @@ import { useProjectFilter } from "@/hooks/store/use-project-filter";
 import { useUserPermissions } from "@/hooks/store/user";
 // local imports
 import { ProjectCard } from "./card";
+import { TEAMOS_WRITES } from "@/teamos/components/permissions/refuses"; // TEAMOS: a member who only reads
 
 type TProjectCardListProps = {
   totalProjectIds?: string[];
@@ -48,7 +49,7 @@ export const ProjectCardList = observer(function ProjectCardList(props: TProject
 
   // permissions
   const canPerformEmptyStateActions = allowPermissions(
-    [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
+    [EUserPermissions.ADMIN, EUserPermissions.MEMBER, TEAMOS_WRITES], // TEAMOS: a member who only reads adds no project or work item
     EUserPermissionsLevel.WORKSPACE
   );
 

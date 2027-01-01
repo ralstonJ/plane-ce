@@ -31,6 +31,7 @@ const SOURCE: Record<TTeamosPermissionSource, string> = {
   auto: "from your place in the chart",
   admin: "as a workspace admin",
   not_in_chart: "as someone not in the org chart",
+  plane_role: "only an admin of the workspace does",
 };
 
 const SEES: Record<TTeamosVisibilityScope, string> = {

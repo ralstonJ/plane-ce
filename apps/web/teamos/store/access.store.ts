@@ -18,6 +18,9 @@ export interface ITeamosAccessStore {
   getError: (workspaceSlug: string) => TeamosApiError | undefined;
   /** Whether the person may do this in the workspace; false until their access is read. */
   can: (workspaceSlug: string, permission: TTeamosPermission) => boolean;
+  /** Whether the person only reads projects, cycles, work items and dashboards, and changes a work item's
+   * status (ADR 0021); false until their access is read. */
+  readsOnly: (workspaceSlug: string) => boolean;
   fetchAccess: (workspaceSlug: string) => Promise<TTeamosAccess>;
 }
 
@@ -41,6 +44,8 @@ export class TeamosAccessStore implements ITeamosAccessStore {
   can = computedFn((workspaceSlug: string, permission: TTeamosPermission) => {
     return this.accessMap[workspaceSlug]?.permissions[permission] === true;
   });
+
+  readsOnly = computedFn((workspaceSlug: string) => this.accessMap[workspaceSlug]?.reads_only === true);
 
   fetchAccess = async (workspaceSlug: string) => {
     try {

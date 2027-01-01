@@ -40,6 +40,8 @@ type TForm = {
   name: string;
   roleId: string | null;
   reportsTo: string;
+  /** A manager chosen by hand (a person id), or MAP to follow the role map. */
+  manager: string;
   startDate: string;
   /** Changing: the day a new role takes effect; a later day keeps it as a planned change. */
   effectiveDate: string;
@@ -68,6 +70,10 @@ type TFormChange = {
   /** The roles on a higher level than the chosen one. */
   above: NonNullable<TTeamosPeople["roles"]>;
   reportsTo: string | null;
+  /** The people who can be chosen as manager: anyone in the chart today on a higher level than the role. */
+  managers: NonNullable<TTeamosPeople["people"]>;
+  /** The manager chosen by hand, or null to follow the role map. */
+  manager: string | null;
   moving: boolean;
   endChanged: boolean;
   emailChanged: boolean;
@@ -87,6 +93,7 @@ function initialForm(people: TTeamosPeople, person: TTeamosPerson | null, preset
       name: person.full_name,
       roleId: person.role?.id ?? null,
       reportsTo: person.reports_to_role_id ?? MAP,
+      manager: person.reports_to_person_id ?? MAP,
       startDate: person.start_date,
       effectiveDate: people.today,
       endDate: person.end_date ?? "",
@@ -99,6 +106,7 @@ function initialForm(people: TTeamosPeople, person: TTeamosPerson | null, preset
     name: candidates.find((c) => member(c.user_id) === preset)?.name ?? "",
     roleId: null,
     reportsTo: MAP,
+    manager: MAP,
     startDate: people.today,
     effectiveDate: people.today,
     endDate: "",
@@ -115,12 +123,26 @@ function formChange(form: TForm, people: TTeamosPeople, person: TTeamosPerson | 
     ...(person?.user_id ? [{ value: person.user_id, label: person.login ?? "Their login (no longer a member)" }] : []),
     ...candidates.map((c) => ({ value: c.user_id, label: `${c.name} (${c.email})` })),
   ];
+  // A manager chosen by hand: anyone in the chart today on a higher level than the role.
+  const rankOf = (roleId: string | undefined) => roles.find((r) => r.id === roleId)?.level.rank;
+  const managers = role
+    ? (people.people ?? []).filter(
+        (p) => p.status === "active" && p.id !== person?.id && (rankOf(p.role?.id) ?? Infinity) < role.level.rank
+      )
+    : [];
   return {
     roles,
     role,
     roleMapsTo: roles.find((r) => r.id === role?.reports_to_role_id),
-    above: role ? roles.filter((r) => r.level.rank < role.level.rank) : [],
+    // Nobody new reports to a deactivated role; one they already report to stays listed.
+    above: role
+      ? roles.filter(
+          (r) => r.level.rank < role.level.rank && (r.is_active !== false || r.id === person?.reports_to_role_id)
+        )
+      : [],
     reportsTo,
+    managers,
+    manager: managers.some((p) => p.id === form.manager) ? form.manager : null,
     moving: !!person && (form.roleId !== (person.role?.id ?? null) || reportsTo !== person.reports_to_role_id),
     endChanged: !!person && form.endDate !== (person.end_date ?? ""),
     emailChanged: !!person && form.email.trim() !== (person.email ?? ""),
@@ -131,8 +153,13 @@ function formChange(form: TForm, people: TTeamosPeople, person: TTeamosPerson | 
 }
 
 /** The request: for a change, only what differs from the person as they are. */
-function requestBody(form: TForm, person: TTeamosPerson | null, change: TFormChange): Record<string, unknown> {
-  const { reportsTo } = change;
+function requestBody(
+  form: TForm,
+  person: TTeamosPerson | null,
+  change: TFormChange,
+  editor: boolean
+): Record<string, unknown> {
+  const { reportsTo, manager } = change;
   if (!person) {
     const at = form.who?.indexOf(":") ?? -1;
     const [kind, value] = [form.who?.slice(0, at), form.who?.slice(at + 1)];
@@ -141,13 +168,21 @@ function requestBody(form: TForm, person: TTeamosPerson | null, change: TFormCha
       full_name: form.name.trim(),
       role_id: form.roleId,
       reports_to_role_id: reportsTo,
+      reports_to_person_id: manager,
       start_date: form.startDate,
     };
   }
   const out: Record<string, unknown> = {};
+  if (!editor) {
+    if (form.roleId !== (person.role?.id ?? null)) out.role_id = form.roleId;
+    if (reportsTo !== person.reports_to_role_id || out.role_id) out.reports_to_role_id = reportsTo;
+    if (manager !== person.reports_to_person_id) out.reports_to_person_id = manager;
+    return out;
+  }
   if (form.name.trim() !== person.full_name) out.full_name = form.name.trim();
   if (form.roleId !== (person.role?.id ?? null)) out.role_id = form.roleId;
   if (reportsTo !== person.reports_to_role_id || out.role_id) out.reports_to_role_id = reportsTo;
+  if (manager !== person.reports_to_person_id) out.reports_to_person_id = manager;
   if (form.startDate !== person.start_date) out.start_date = form.startDate;
   if (change.emailChanged) out.email = form.email.trim();
   if (change.loginChanged) out.user_id = form.login === NO_LOGIN ? null : form.login;
@@ -213,6 +248,9 @@ function PersonForm({
   const [busy, setBusy] = useState(false);
 
   const set = (part: Partial<TForm>) => setForm((now) => ({ ...now, ...part }));
+  // A workspace admin changes where someone sits, today: role, reporting role, manager (ADR 0020). Everything
+  // else of a person, and a later effective date, stays the instance admin's.
+  const editor = people.can_edit;
   const change = formChange(form, people, person);
   const nobodyToAdd = (people.can_be_added ?? []).length + (people.invited ?? []).length === 0;
 
@@ -233,10 +271,10 @@ function PersonForm({
     void run(async () => {
       if (!review) {
         checkForm(form, person, change);
-        setReview(await reviewChange(workspaceSlug, person?.id ?? null, requestBody(form, person, change)));
+        setReview(await reviewChange(workspaceSlug, person?.id ?? null, requestBody(form, person, change, editor)));
         return;
       }
-      const profile = await save(workspaceSlug, person?.id ?? null, requestBody(form, person, change));
+      const profile = await save(workspaceSlug, person?.id ?? null, requestBody(form, person, change, editor));
       onSaved(profile);
       onClose();
     });
@@ -262,7 +300,7 @@ function PersonForm({
                 extra={reviewExtra(form, change)}
               />
             ) : (
-              <PersonFields people={people} person={person} form={form} change={change} set={set} />
+              <PersonFields people={people} person={person} editor={editor} form={form} change={change} set={set} />
             )}
             {error && (
               <p role="alert" className="text-body-sm-regular text-danger-primary">
@@ -300,39 +338,60 @@ function submitLabel(reviewing: boolean, changing: boolean) {
 type TFieldsProps = {
   people: TTeamosPeople;
   person: TTeamosPerson | null;
+  /** The instance admin: everything of a person; a workspace admin changes only where they sit (ADR 0020). */
+  editor: boolean;
   form: TForm;
   change: TFormChange;
   set: (part: Partial<TForm>) => void;
 };
 
 /** The form step's fields. */
-function PersonFields({ people, person, form, change, set }: TFieldsProps) {
+function PersonFields({ people, person, editor, form, change, set }: TFieldsProps) {
   return (
     <>
       {!person && <WhoField people={people} form={form} set={set} />}
-      <InputField
-        size="lg"
-        orientation="vertical"
-        name="full_name"
-        label="Name in the chart"
-        required
-        value={form.name}
-        onChange={(event) => set({ name: event.target.value })}
-      />
-      {person && <LoginFields person={person} form={form} logins={change.logins} set={set} />}
+      {(editor || !person) && (
+        <InputField
+          size="lg"
+          orientation="vertical"
+          name="full_name"
+          label="Name in the chart"
+          required
+          value={form.name}
+          onChange={(event) => set({ name: event.target.value })}
+        />
+      )}
+      {person && editor && <LoginFields person={person} form={form} logins={change.logins} set={set} />}
       <RoleFields person={person} form={form} change={change} set={set} />
-      <InputField
-        size="lg"
-        orientation="vertical"
-        name="start_date"
-        type="date"
-        label="Start date"
-        description="The day they join the chart. Until then they are listed as starting later."
-        required
-        value={form.startDate}
-        onChange={(event) => set({ startDate: event.target.value })}
+      <SelectField<string>
+        label="Manager"
+        hint="Anyone in the chart on a higher level. Leave it to the role map unless this person reports to someone else."
+        size="md"
+        disabled={!change.role}
+        value={change.manager ?? MAP}
+        onValueChange={(value) => set({ manager: value ?? MAP })}
+        options={[
+          { value: MAP, label: "As the role map: whoever holds the role they report to" },
+          ...change.managers.map((p) => ({
+            value: p.id,
+            label: `${p.full_name} · ${p.role?.name ?? ""}`,
+          })),
+        ]}
       />
-      {change.moving && (
+      {editor && (
+        <InputField
+          size="lg"
+          orientation="vertical"
+          name="start_date"
+          type="date"
+          label="Start date"
+          description="The day they join the chart. Until then they are listed as starting later."
+          required
+          value={form.startDate}
+          onChange={(event) => set({ startDate: event.target.value })}
+        />
+      )}
+      {change.moving && editor && (
         <InputField
           size="lg"
           orientation="vertical"
@@ -345,7 +404,7 @@ function PersonFields({ people, person, form, change, set }: TFieldsProps) {
           onChange={(event) => set({ effectiveDate: event.target.value })}
         />
       )}
-      {person && (
+      {person && editor && (
         <InputField
           size="lg"
           orientation="vertical"
@@ -431,7 +490,7 @@ function LoginFields({
 }
 
 /** The role, and whom it reports to. */
-function RoleFields({ person, form, change, set }: Omit<TFieldsProps, "people">) {
+function RoleFields({ person, form, change, set }: Omit<TFieldsProps, "people" | "editor">) {
   const { roles, roleMapsTo, above } = change;
   return (
     <>

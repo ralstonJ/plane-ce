@@ -126,7 +126,10 @@ class WorkSpaceMemberInviteSerializer(BaseSerializer):
     invite_link = serializers.SerializerMethodField()
 
     def get_invite_link(self, obj):
-        return f"/workspace-invitations/?invitation_id={obj.id}&slug={obj.workspace.slug}&token={obj.token}"
+        # TEAMOS: begin (no Copy link: Plane's link is switched off, and TeamOS's is only in the email, ADR 0022)
+        # return f"/workspace-invitations/?invitation_id={obj.id}&slug={obj.workspace.slug}&token={obj.token}"
+        return None
+        # TEAMOS: end
 
     class Meta:
         model = WorkspaceMemberInvite

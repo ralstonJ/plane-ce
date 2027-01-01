@@ -9,19 +9,25 @@ test("A pending invitation says when it expires, and can be sent again", async (
   const email = `invited-${Date.now().toString(36)}@e2e.teamos.invalid`;
   const admin = await signedIn("admin");
   await admin.goto(`/${scenario.slug}/settings/members/`);
-  const invited = await admin.evaluate(
-    async ({ slug, address }) => {
-      const answer = await fetch(`/api/workspaces/${slug}/invitations/`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ emails: [{ email: address, role: 15 }] }),
-      });
-      return answer.status;
-    },
-    { slug: scenario.slug, address: email }
-  );
-  expect(invited).toBe(200);
+  const invite = (row: Record<string, unknown>) =>
+    admin.evaluate(
+      async ({ slug, row }) => {
+        const answer = await fetch(`/api/workspaces/${slug}/invitations/`, {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ emails: [row] }),
+        });
+        return { status: answer.status, body: await answer.json() };
+      },
+      { slug: scenario.slug, row }
+    );
+  // The name is typed when inviting, and the account set up from the link takes it (ADR 0022).
+  expect(await invite({ email, role: 15, first_name: " " })).toEqual({
+    status: 400,
+    body: { error: `Type the first name of each person you invite: ${email}.`, code: "NAME_NEEDED" },
+  });
+  expect((await invite({ email, role: 15, first_name: "Nia", last_name: "Okafor" })).status).toBe(200);
   const pending = () =>
     admin.evaluate(async (slug) => {
       const answer = await fetch(`/api/teamos/workspaces/${slug}/invitations/`, { credentials: "include" });
@@ -52,20 +58,22 @@ test("A pending invitation says when it expires, and can be sent again", async (
   const renewed = after.invitations.filter((invitation) => invitation.email === email);
   expect(renewed).toHaveLength(1);
   expect(renewed[0].id).not.toBe(before!.id);
+  // Plane's own link, by the invitation's id, is switched off: the link in the email is a token (ADR 0022).
   const oldLink = await admin.evaluate(
-    async ({ slug, id }) => (await fetch(`/api/workspaces/${slug}/invitations/${id}/join/`)).status,
-    { slug: scenario.slug, id: before!.id }
+    async ({ slug, id }) => {
+      const answer = await fetch(`/api/workspaces/${slug}/invitations/${id}/join/`);
+      return { status: answer.status, body: await answer.json() };
+    },
+    { slug: scenario.slug, id: renewed[0].id }
   );
-  expect(oldLink).toBe(404);
-  // The page the earlier email's link opens says why it does not, where Plane says only that it does not.
-  await admin.goto(`/workspace-invitations/?invitation_id=${before!.id}&slug=${scenario.slug}`);
-  await expect(admin.getByText("This invitation link is not active anymore.")).toBeVisible();
-  await expect(
-    admin.getByText(
-      "This invitation no longer exists: it was withdrawn, or sent again with a new link. Use the link in the " +
-        "latest email you were sent, or ask an admin of the workspace to invite you again."
-    )
-  ).toBeVisible();
+  expect(oldLink).toMatchObject({ status: 410, body: { error_code: "OLD_INVITATION_LINK" } });
+  // The Members page has no Copy link: TeamOS keeps only a hash of the link.
+  await row.getByRole("button", { name: "More actions" }).click();
+  await expect(admin.getByRole("menuitem", { name: "Copy link" })).toHaveCount(0);
+  await admin.keyboard.press("Escape");
+  // A link that matches nothing says so.
+  await admin.goto("/invite/not-a-real-token/");
+  await expect(admin.getByText("This invitation link does not open")).toBeVisible();
 
   // Somebody who is not an admin of the workspace sees no invitations, and is told why.
   const member = scenario.people.find((p) => p.plane_role === "member");

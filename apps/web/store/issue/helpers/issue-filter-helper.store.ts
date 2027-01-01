@@ -320,7 +320,11 @@ export class IssueFilterHelperStore implements IIssueFilterHelperStore {
 
     // If before and after dates are sent from option to filter by then, add them to filter the options
     if (options.after && options.before) {
-      paginationParams["target_date"] = `${options.after};after,${options.before};before`;
+      // TEAMOS: begin (the calendar's days are those of the date it shows)
+      // paginationParams["target_date"] = `${options.after};after,${options.before};before`;
+      const teamosDate = (options.groupedBy ?? "target_date") as TIssueParams;
+      paginationParams[teamosDate] = `${options.after};after,${options.before};before`;
+      // TEAMOS: end
     }
 
     // If groupId is passed down, add a filter param for that group Id
@@ -329,7 +333,10 @@ export class IssueFilterHelperStore implements IIssueFilterHelperStore {
       delete paginationParams["group_by"];
 
       if (groupBy) {
-        const groupByFilterOption = EServerGroupByToFilterOptions[groupBy];
+        // TEAMOS: begin (one day of the calendar by another date: its filter has the group's name)
+        // const groupByFilterOption = EServerGroupByToFilterOptions[groupBy];
+        const groupByFilterOption = EServerGroupByToFilterOptions[groupBy] ?? (groupBy as TIssueParams);
+        // TEAMOS: end
         paginationParams[groupByFilterOption] = groupId;
       }
     }

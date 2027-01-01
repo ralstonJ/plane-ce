@@ -147,6 +147,28 @@ class TestTaskTypes:
         assert foreign.status_code == 400
         assert foreign.json()["error"] == "The answer chosen is not an option of one of this type's choice fields."
 
+    def test_saving_keeps_the_transitions_it_does_not_change(self, company):
+        """The tasks a transition made point at its row (Task.transition): a save must not replace it."""
+        repair = add_type(company, name="Repair")
+        report = add_type(company, name="Report")
+        claim = add_type(company, name="Claim")
+        inspection = add_type(company, transitions=[{"to_type_id": repair["id"]}, {"to_type_id": report["id"]}])
+        rows = {row.to_type_id: row.id for row in TaskTypeTransition.objects.filter(from_type_id=inspection["id"])}
+        answer = client_for(company["hr"]).patch(
+            f"{TYPES}{inspection['id']}/",
+            {
+                "name": "Site inspection",
+                "transitions": [{"to_type_id": claim["id"]}, {"to_type_id": repair["id"]}],
+            },
+            format="json",
+        )
+        assert answer.status_code == 200, answer.json()
+        after = {str(row.to_type_id): row for row in TaskTypeTransition.objects.filter(from_type_id=inspection["id"])}
+        assert set(after) == {repair["id"], claim["id"]}
+        repair_row = after[repair["id"]]
+        assert repair_row.id == rows[repair_row.to_type_id] and repair_row.position == 1
+        assert after[claim["id"]].position == 0
+
     def test_a_type_that_another_leads_to_keeps_its_department(self, company):
         repair = add_type(company, name="Repair")
         add_type(company, transitions=[{"to_type_id": repair["id"]}])

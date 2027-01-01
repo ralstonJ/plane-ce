@@ -34,6 +34,7 @@ from plane.utils.cache import cache_response, invalidate_cache
 from plane.authentication.utils.login import user_login
 from plane.authentication.utils.host import base_host, user_ip
 from plane.teamos import instance_setup as teamos_instance_setup  # TEAMOS: only TEAMOS_ADMIN_EMAIL sets up God mode
+from plane.teamos import super_admin as teamos_super_admin  # TEAMOS: the super admin's rules (ADR 0023)
 from plane.authentication.rate_limit import throttle_auth_redirect
 from plane.authentication.utils.password import is_password_strong
 from plane.authentication.adapter.error import (
@@ -50,6 +51,8 @@ class InstanceAdminEndpoint(BaseAPIView):
     @invalidate_cache(path="/api/instances/", user=False)
     # Create an instance admin
     def post(self, request):
+        if refusal := teamos_super_admin.refuse_add(request.user):  # TEAMOS: only the super admin makes one
+            return refusal  # TEAMOS: 403, with the reason
         email = request.data.get("email", False)
         role = request.data.get("role", 20)
 
@@ -84,6 +87,8 @@ class InstanceAdminEndpoint(BaseAPIView):
 
     @invalidate_cache(path="/api/instances/", user=False)
     def delete(self, request, pk):
+        if refusal := teamos_super_admin.refuse_removal(pk):  # TEAMOS: the super admin is never removed
+            return refusal  # TEAMOS: 403, with the reason
         instance = Instance.objects.first()
         InstanceAdmin.objects.filter(instance=instance, pk=pk).delete()
         return Response(status=status.HTTP_204_NO_CONTENT)

@@ -128,8 +128,10 @@ class Person(WorkspaceModel):
     """An employee who holds one role, in the chart from start_date until the day before end_date.
 
     user is their Plane login, empty until it is linked. reports_to_role overrides the role map and is
-    normally empty. link_by_email: a login that joins the workspace with this person's email is linked
-    to them by itself; false once HR has unlinked a login by hand.
+    normally empty. reports_to_person is a manager chosen by hand, anyone on a higher level: it overrides
+    both while that person is in the chart above them (rolemap.chosen_manager). link_by_email: a login
+    that joins the workspace with this person's email is linked to them by itself; false once HR has
+    unlinked a login by hand.
     """
 
     user = models.ForeignKey(
@@ -139,6 +141,7 @@ class Person(WorkspaceModel):
     email = models.EmailField(null=True, blank=True)
     role = models.ForeignKey(Role, on_delete=models.RESTRICT, related_name="people")
     reports_to_role = models.ForeignKey(Role, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    reports_to_person = models.ForeignKey("self", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     start_date = models.DateField(default=timezone.localdate)
     end_date = models.DateField(null=True, blank=True)
     link_by_email = models.BooleanField(default=True)

@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-13
 - Amends: [0010](0010-dashboards-read-plane-live.md) (no KPI is a template with widgets of its own)
+- Amended by: [0030](0030-kpis-scored-by-the-line-manager.md) (a KPI a line manager scores has tables and widgets of its own)
 
 ## Context
 

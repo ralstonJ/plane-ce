@@ -60,16 +60,17 @@ class Cursor:
 
 
 class CursorResult(Sequence):
-    def __init__(self, results, next, prev, hits=None, max_hits=None):
+    def __init__(self, results, next, prev, hits=None, max_hits=None, length=None):  # TEAMOS: length, when known
         self.results = results
         self.next = next
         self.prev = prev
         self.hits = hits
         self.max_hits = max_hits
+        self.length = length  # TEAMOS: how many results, when the paginator knows it without reading them again
 
     def __len__(self):
         # Return the length of the results
-        return len(self.results)
+        return len(self.results) if self.length is None else self.length  # TEAMOS: the known length first
 
     def __iter__(self):
         # Return the iterator of the results
@@ -121,6 +122,8 @@ class OffsetPaginator:
         self.max_offset = max_offset
         self.on_results = on_results
         self.total_count_queryset = total_count_queryset
+        self._group_totals = None  # TEAMOS: group_totals()
+        self._on_page, self._several = set(), []  # TEAMOS: page_of_groups()
 
     def get_result(self, limit=1000, cursor=None):
         # offset is page #
@@ -149,20 +152,37 @@ class OffsetPaginator:
         if offset < 0:
             raise BadPaginationError("Pagination offset cannot be negative")
 
-        results = queryset[offset:stop]
+        # TEAMOS: begin (a list of work items: which are on the page first, then the rest of those alone. DISTINCT makes
+        # Postgres work out the annotations of every work item before it can cut the page.)
+        on_page = None
+        if self.total_count_queryset is not None and queryset.query.distinct:
+            on_page = list(queryset.values_list("id", flat=True)[offset:stop])
+            results = queryset.filter(id__in=on_page[:limit])
+        else:
+            results = queryset[offset:stop]
+        # results = queryset[offset:stop]
+        # TEAMOS: end
         # Duplicate the queryset so it does not evaluate on any python ops
         page_results = queryset[offset:stop].values("id")
 
         # Only slice from the end if we're going backwards (previous page)
-        if cursor.value != limit and cursor.is_prev:
+        if on_page is None and cursor.value != limit and cursor.is_prev:  # TEAMOS: on_page is cut already
             results = results[-(limit + 1) :]
 
-        total_count = self.total_count_queryset.count() if self.total_count_queryset else queryset.count()
+        # TEAMOS: begin (counted in Postgres: "if queryset" reads every row of it, and only the ids need be distinct)
+        # total_count = self.total_count_queryset.count() if self.total_count_queryset else queryset.count()
+        counted = queryset if self.total_count_queryset is None else self.total_count_queryset.order_by().values("id")
+        total_count = counted.count()
+        # TEAMOS: end
 
         # Check if there are more results available after the current page
 
         # Adjust cursors based on the results for pagination
-        next_cursor = Cursor(limit, page + 1, False, page_results.count() > limit)
+        # TEAMOS: begin (the ids of the page say it already)
+        # next_cursor = Cursor(limit, page + 1, False, page_results.count() > limit)
+        found = page_results.count() if on_page is None else len(on_page)
+        next_cursor = Cursor(limit, page + 1, False, found > limit)
+        # TEAMOS: end
         # If the page is greater than 0, then set the previous cursor
         prev_cursor = Cursor(limit, page - 1, True, page > 0)
 
@@ -186,10 +206,44 @@ class OffsetPaginator:
             prev=prev_cursor,
             hits=count,
             max_hits=max_hits,
+            length=None if on_page is None else len(on_page[:limit]),  # TEAMOS: the page's length, from its ids
         )
 
     def process_results(self, results):
         raise NotImplementedError
+
+    # TEAMOS: begin (what the grouped paginators below count, without building every row's annotations)
+    def count_once(self, queryset):
+        """How many work items there are, each once, from the queryset given for counting when there is one."""
+        if self.total_count_queryset is None:
+            return queryset.count()
+        return self.total_count_queryset.order_by().values("id").distinct().count()
+
+    def page_of_groups(self, numbered, offset, stop, *groups):
+        """(the work items on this page of any group, whether a group has more), from the queryset with each row's
+        number in its group. Only the ids are numbered; the annotations are worked out for the page alone."""
+        rows = list(
+            numbered.filter(row_number__gt=offset, row_number__lte=stop).values_list("id", "row_number", *groups)
+        )
+        page = [row for row in rows if row[1] < stop]
+        # A work item is in several groups by its labels, assignees or modules, and may be on the page of only some.
+        self._several = [name for name in groups if name in self.FIELD_MAPPER]
+        at = [2 + groups.index(name) for name in self._several]
+        self._on_page = {(row[0], *(row[n] for n in at)) for row in page}
+        return self.queryset.filter(id__in=list({row[0] for row in page})), len(page) < len(rows)
+
+    def rows_on_page(self, results):
+        """The rows of page_of_groups()'s work items, each once in a group, without those of a group whose page they
+        are not on."""
+        left, rows = set(self._on_page), []
+        for row in results:
+            key = (row["id"], *(row[name] for name in self._several))
+            if key in left:
+                left.remove(key)
+                rows.append(row)
+        return rows
+
+    # TEAMOS: end
 
 
 class GroupedOffsetPaginator(OffsetPaginator):
@@ -211,7 +265,10 @@ class GroupedOffsetPaginator(OffsetPaginator):
         **kwargs,
     ):
         # Initiate the parent class for all the parameters
-        super().__init__(queryset, *args, **kwargs)
+        # TEAMOS: begin (the count queryset is handed on, not dropped)
+        # super().__init__(queryset, *args, **kwargs)
+        super().__init__(queryset, *args, total_count_queryset=total_count_queryset, **kwargs)
+        # TEAMOS: end
 
         # Set the group by field name
         self.group_by_field_name = group_by_field_name
@@ -263,29 +320,36 @@ class GroupedOffsetPaginator(OffsetPaginator):
             )
         )
         # Filter the results by row number
-        results = queryset.filter(row_number__gt=offset, row_number__lt=stop).order_by(
+        # TEAMOS: begin (which are on the page first, then the rest of those alone)
+        # results = queryset.filter(row_number__gt=offset, row_number__lt=stop).order_by(
+        results, more = self.page_of_groups(queryset, offset, stop, self.group_by_field_name)
+        results = results.order_by(
+            # TEAMOS: end
             (F(*self.key).desc(nulls_last=True) if self.desc else F(*self.key).asc(nulls_last=True)),
             F("created_at").desc(),
         )
 
         # Adjust cursors based on the grouped results for pagination
-        next_cursor = Cursor(limit, page + 1, False, queryset.filter(row_number__gte=stop).exists())
+        # TEAMOS: begin (page_of_groups() has seen it)
+        # next_cursor = Cursor(limit, page + 1, False, queryset.filter(row_number__gte=stop).exists())
+        next_cursor = Cursor(limit, page + 1, False, more)
+        # TEAMOS: end
 
         # Add previous cursors
         prev_cursor = Cursor(limit, page - 1, True, page > 0)
 
         # Count the queryset
-        count = queryset.count()
+        # TEAMOS: begin (each work item once and without the annotations; the groups' totals are read once)
+        # count = queryset.count()
+        count = self.count_once(queryset)
+        # TEAMOS: end
 
         # Optionally, calculate the total count and max_hits if needed
         # This might require adjustments based on specific use cases
-        if results:
-            max_hits = math.ceil(
-                queryset.values(self.group_by_field_name)
-                .annotate(count=Count("id", filter=self.count_filter, distinct=True))
-                .order_by("-count")[0]["count"]
-                / limit
-            )
+        if self._on_page:  # TEAMOS: not "if results", which reads the page once more
+            # TEAMOS: begin (from the totals process_results() reads too, not a query of its own)
+            max_hits = math.ceil(max(group["count"] for group in self.group_totals()) / limit)
+            # TEAMOS: end
         else:
             max_hits = 0
         return CursorResult(
@@ -294,7 +358,16 @@ class GroupedOffsetPaginator(OffsetPaginator):
             prev=prev_cursor,
             hits=count,
             max_hits=max_hits,
+            length=len(self._on_page),  # TEAMOS: the page's length, known already
         )
+
+    # TEAMOS: begin (one query for the totals of the groups, kept for max_hits and process_results)
+    def group_totals(self):
+        if self._group_totals is None:
+            self._group_totals = list(self.__get_total_queryset())
+        return self._group_totals
+
+    # TEAMOS: end
 
     def __get_total_queryset(self):
         # Get total items for each group
@@ -307,7 +380,7 @@ class GroupedOffsetPaginator(OffsetPaginator):
     def __get_total_dict(self):
         # Convert the total into dictionary of keys as group name and value as the total
         total_group_dict = {}
-        for group in self.__get_total_queryset():
+        for group in self.group_totals():  # TEAMOS: read once
             total_group_dict[str(group.get(self.group_by_field_name))] = total_group_dict.get(
                 str(group.get(self.group_by_field_name)), 0
             ) + (1 if group.get("count") == 0 else group.get("count"))
@@ -378,6 +451,7 @@ class GroupedOffsetPaginator(OffsetPaginator):
 
     def process_results(self, results):
         # Process results
+        results = self.rows_on_page(results)  # TEAMOS: page_of_groups()
         if results:
             if self.group_by_field_name in self.FIELD_MAPPER:
                 processed_results = self.__query_multi_grouper(results=results)
@@ -409,7 +483,10 @@ class SubGroupedOffsetPaginator(OffsetPaginator):
         **kwargs,
     ):
         # Initiate the parent class for all the parameters
-        super().__init__(queryset, *args, **kwargs)
+        # TEAMOS: begin (the count queryset is handed on, not dropped)
+        # super().__init__(queryset, *args, **kwargs)
+        super().__init__(queryset, *args, total_count_queryset=total_count_queryset, **kwargs)
+        # TEAMOS: end
 
         # Set the group by field name
         self.group_by_field_name = group_by_field_name
@@ -466,29 +543,38 @@ class SubGroupedOffsetPaginator(OffsetPaginator):
         )
 
         # Filter the results
-        results = queryset.filter(row_number__gt=offset, row_number__lt=stop).order_by(
+        # TEAMOS: begin (which are on the page first, then the rest of those alone)
+        # results = queryset.filter(row_number__gt=offset, row_number__lt=stop).order_by(
+        results, more = self.page_of_groups(
+            queryset, offset, stop, self.group_by_field_name, self.sub_group_by_field_name
+        )
+        results = results.order_by(
+            # TEAMOS: end
             (F(*self.key).desc(nulls_last=True) if self.desc else F(*self.key).asc(nulls_last=True)),
             F("created_at").desc(),
         )
 
         # Adjust cursors based on the grouped results for pagination
-        next_cursor = Cursor(limit, page + 1, False, queryset.filter(row_number__gte=stop).exists())
+        # TEAMOS: begin (page_of_groups() has seen it)
+        # next_cursor = Cursor(limit, page + 1, False, queryset.filter(row_number__gte=stop).exists())
+        next_cursor = Cursor(limit, page + 1, False, more)
+        # TEAMOS: end
 
         # Add previous cursors
         prev_cursor = Cursor(limit, page - 1, True, page > 0)
 
         # Count the queryset
-        count = queryset.count()
+        # TEAMOS: begin (each work item once and without the annotations; the groups' totals are read once)
+        # count = queryset.count()
+        count = self.count_once(queryset)
+        # TEAMOS: end
 
         # Optionally, calculate the total count and max_hits if needed
         # This might require adjustments based on specific use cases
-        if results:
-            max_hits = math.ceil(
-                queryset.values(self.group_by_field_name)
-                .annotate(count=Count("id", filter=self.count_filter, distinct=True))
-                .order_by("-count")[0]["count"]
-                / limit
-            )
+        if self._on_page:  # TEAMOS: not "if results", which reads the page once more
+            # TEAMOS: begin (from the totals process_results() reads too, not a query of its own)
+            max_hits = math.ceil(max(group["count"] for group in self.group_totals()) / limit)
+            # TEAMOS: end
         else:
             max_hits = 0
         return CursorResult(
@@ -497,7 +583,16 @@ class SubGroupedOffsetPaginator(OffsetPaginator):
             prev=prev_cursor,
             hits=count,
             max_hits=max_hits,
+            length=len(self._on_page),  # TEAMOS: the page's length, known already
         )
+
+    # TEAMOS: begin (one query for the totals of the groups, kept for max_hits and process_results)
+    def group_totals(self):
+        if self._group_totals is None:
+            self._group_totals = list(self.__get_group_total_queryset())
+        return self._group_totals
+
+    # TEAMOS: end
 
     def __get_group_total_queryset(self):
         # Get group totals
@@ -521,7 +616,7 @@ class SubGroupedOffsetPaginator(OffsetPaginator):
         # Use the above to convert to dictionary of 2D objects
         total_group_dict = {}
         total_sub_group_dict = {}
-        for group in self.__get_group_total_queryset():
+        for group in self.group_totals():  # TEAMOS: read once
             total_group_dict[str(group.get(self.group_by_field_name))] = total_group_dict.get(
                 str(group.get(self.group_by_field_name)), 0
             ) + (1 if group.get("count") == 0 else group.get("count"))
@@ -620,6 +715,7 @@ class SubGroupedOffsetPaginator(OffsetPaginator):
         return processed_results
 
     def process_results(self, results):
+        results = self.rows_on_page(results)  # TEAMOS: page_of_groups()
         if results:
             if self.group_by_field_name in self.FIELD_MAPPER or self.sub_group_by_field_name in self.FIELD_MAPPER:
                 # if the grouping is done through m2m then
@@ -699,7 +795,13 @@ class BasePaginator:
                 # paginators below — prevents unauthenticated ORM field-name
                 # injection via user-supplied group_by/sub_group_by query params
                 # (GHSA-wwgj-929g-42cm).
-                if group_by_field_name not in ISSUE_GROUP_BY_ALLOWLIST:
+                # TEAMOS: begin (the calendar's groups by any date: only one our grouper prepared, calendar_days.py)
+                from plane.teamos.calendar_days import has_day
+
+                teamos_day = has_day(paginator_kwargs.get("queryset"), group_by_field_name)
+                # if group_by_field_name not in ISSUE_GROUP_BY_ALLOWLIST:
+                if group_by_field_name not in ISSUE_GROUP_BY_ALLOWLIST and not teamos_day:
+                    # TEAMOS: end
                     raise ParseError(detail=f"Invalid group_by field: {group_by_field_name}")
 
                 paginator_kwargs["group_by_field_name"] = group_by_field_name

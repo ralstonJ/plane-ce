@@ -35,6 +35,7 @@ from plane.utils.openapi import (
     create_paginated_response,
 )
 from plane.teamos import members as teamos_members  # TEAMOS: the instance admin stays in their projects
+from plane.teamos import project_member_rules as teamos_project_member_rules  # TEAMOS: the web app's rules
 
 
 class WorkspaceMemberAPIEndpoint(BaseAPIView):
@@ -211,6 +212,13 @@ class ProjectMemberDetailAPIEndpoint(ProjectMemberListCreateAPIEndpoint):
     )
     def patch(self, request, slug, project_id, pk):
         project_member = ProjectMember.objects.get(project_id=project_id, workspace__slug=slug, pk=pk)
+        # TEAMOS: begin (the instance admin stays: giving their row to someone else removes them as Remove does;
+        # and a key changes roles by the web app's rules, which this view did not ask)
+        if refusal := teamos_members.refuse_project_edit(project_member, request.data):
+            return refusal
+        if refusal := teamos_project_member_rules.refuse_change(request.user, project_member, request.data):
+            return refusal
+        # TEAMOS: end
         # A partial update may omit `member`, so check the existing target's workspace membership here.
         if not WorkspaceMember.objects.filter(
             workspace__slug=slug, member_id=project_member.member_id, is_active=True
@@ -233,6 +241,10 @@ class ProjectMemberDetailAPIEndpoint(ProjectMemberListCreateAPIEndpoint):
         project_member = ProjectMember.objects.get(project_id=project_id, workspace__slug=slug, pk=pk)
         if refusal := teamos_members.refuse_project_removal(project_member):  # TEAMOS: the instance admin stays
             return refusal  # TEAMOS: 403, with the reason
+        # TEAMOS: begin (a key removes by the web app's rules: not oneself, not a higher role)
+        if refusal := teamos_project_member_rules.refuse_removal(request.user, project_member):
+            return refusal
+        # TEAMOS: end
         project_member.is_active = False
         project_member.save()
         return Response(status=status.HTTP_204_NO_CONTENT)

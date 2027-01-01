@@ -9,6 +9,7 @@ import { useCallback, useMemo } from "react";
 import { xor } from "lodash-es";
 import { observer } from "mobx-react";
 import { useParams } from "next/navigation";
+import { useTeamosStatusOnly } from "@/teamos/components/permissions/read-only"; // TEAMOS: a member who only reads changes the status
 // icons
 import {
   AssigneeOutline,
@@ -127,6 +128,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
   // router
   const router = useAppRouter();
   const { workspaceSlug, projectId } = useParams();
+  const teamosStatusOnly = useTeamosStatusOnly(issue.project_id) && !issue.archived_at; // TEAMOS: a member who only reads changes the status
 
   // derived values
   const stateDetails = getStateById(issue.state_id);
@@ -263,7 +265,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
         value={issue.state_id}
         onChange={handleState}
         projectId={issue.project_id ?? undefined}
-        disabled={isReadOnly}
+        disabled={isReadOnly && !teamosStatusOnly} // TEAMOS: a member who only reads changes the status
         variant="pill-md"
         {...extra}
       />
@@ -277,7 +279,7 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
         icon: <StateGroupIcon stateGroup={stateDetails?.group ?? "backlog"} color={stateDetails?.color} size="md" />,
         label: t("common.state"),
         preview: stateDetails?.name ?? none,
-        disabled: isReadOnly,
+        disabled: isReadOnly && !teamosStatusOnly, // TEAMOS: a member who only reads changes the status
         editor: ({ onEditorClose }) => renderState(getPropertyEditorProps(onEditorClose)),
       },
     });

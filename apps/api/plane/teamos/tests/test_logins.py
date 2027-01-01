@@ -6,12 +6,15 @@ linking and taking off a login by hand, and a login that leaves the workspace ta
 the chart."""
 
 import datetime
+from unittest.mock import patch
 
 import pytest
+from django.core.cache import cache
 from django.utils import timezone
+from rest_framework.test import APIClient
 
 from plane.db.models import WorkspaceMember, WorkspaceMemberInvite
-from plane.teamos import jobs
+from plane.teamos import jobs, logins
 from plane.teamos.models import Audit, Person, PersonHistory, Role
 from plane.teamos.permissions import workspace_today
 
@@ -31,7 +34,10 @@ def join(company, someone):
 
 
 def leave(company, someone):
-    WorkspaceMember.objects.filter(workspace=company["ws"], member=someone).update(is_active=False)
+    """As Plane does when someone leaves or is removed: the membership is saved."""
+    member = WorkspaceMember.objects.get(workspace=company["ws"], member=someone)
+    member.is_active = False
+    member.save()
 
 
 def add(company, review=False, **body):
@@ -81,6 +87,57 @@ class TestInviteFirst:
             "Nina: login linked (nina@example.com joined the workspace and is the email on their record)"
         )
         assert client_for(nina).get(URL).json()["me_id"] == str(person.id)
+
+    def test_cancelling_the_invitation_takes_the_person_out_of_the_chart(self, company):
+        invitation = invite(company, "nina@example.com")
+        assert add(company, email="nina@example.com", full_name="Nina").status_code == 201
+        Role.objects.filter(id=company["officer"].id).update(acting_person=Person.objects.get(full_name="Nina"))
+        admin = APIClient()
+        admin.force_login(company["admin"])  # an admin of the workspace; the guard reads the session
+        assert admin.delete(f"/api/workspaces/harbour/invitations/{invitation.id}/").status_code == 204
+
+        nina = next(p for p in listing(company)["people"] if p["full_name"] == "Nina")
+        assert nina["status"] == "left" and nina["end_date"] == today_of(company).isoformat()
+        assert Role.objects.get(id=company["officer"].id).acting_person is None
+        row = Audit.objects.get(action="person_left_invitation_cancelled")
+        assert row.actor_user_id == company["admin"].id
+        assert row.summary == (
+            "Nina left the org chart: the invitation to nina@example.com was cancelled; end date set to "
+            f"{today_of(company).isoformat()}"
+        )
+
+    def test_cancelling_leaves_a_person_with_a_login_alone(self, company):
+        assert logins.end_uninvited(company["ws"], None, company["handler"].email, today_of(company)) == 0
+        assert not Audit.objects.filter(action="person_left_invitation_cancelled").exists()
+
+    def test_someone_invited_is_in_the_chart_only_once_they_join(self, company):
+        invite(company, "nina@example.com")
+        assert add(company, email="nina@example.com", full_name="Nina").status_code == 201
+        chart = client_for(company["hr"]).get("/api/teamos/workspaces/harbour/chart/").json()
+        assert "Nina" not in str(chart)
+        nina = next(p for p in listing(company)["people"] if p["full_name"] == "Nina")
+        assert nina["status"] == "invited"
+
+        join(company, user("nina"))
+        nina = next(p for p in listing(company)["people"] if p["full_name"] == "Nina")
+        assert nina["status"] == "active"
+        assert "Nina" in str(client_for(company["hr"]).get("/api/teamos/workspaces/harbour/chart/").json())
+
+    def test_a_role_held_by_someone_invited_is_not_retired(self, company):
+        invite(company, "nina@example.com")
+        role = Role.objects.create(
+            workspace=company["ws"],
+            department=company["claims"],
+            level=company["staff"],
+            name="Clerk",
+            reports_to_role=company["head_role"],
+        )
+        assert add(company, email="nina@example.com", full_name="Nina", role_id=str(role.id)).status_code == 201
+        refused = client_for(company["hr"]).delete(f"/api/teamos/workspaces/harbour/structure/roles/{role.id}/")
+        assert refused.status_code == 409
+        assert refused.json()["error"] == (
+            "Someone invited to this role has not joined yet: give them another role first, or cancel their invitation."
+        )
 
     def test_an_address_nobody_invited_is_refused(self, company):
         answer = add(company, email="stranger@example.com", full_name="Stranger")
@@ -161,6 +218,22 @@ class TestParkedLogins:
 
 @pytest.mark.django_db
 class TestLeavingTheWorkspace:
+    def test_two_reads_at_once_write_the_leave_once(self, company):
+        leave(company, company["handler"])
+        today, real_now, raced = today_of(company), timezone.now, []
+
+        def now():
+            # Another read finds the same login gone, and finishes first.
+            if not raced:
+                raced.append(True)
+                logins.end_departed(company["ws"], today)
+            return real_now()
+
+        with patch.object(logins.timezone, "now", now):
+            assert logins.end_departed(company["ws"], today) == 0
+        assert Audit.objects.filter(action="person_left_workspace").count() == 1
+        assert PersonHistory.objects.filter(kind="leave", cancelled_at__isnull=True).count() == 1
+
     def test_a_login_that_leaves_takes_its_person_out_of_the_chart(self, company):
         later = (today_of(company) + datetime.timedelta(days=10)).isoformat()
         change(company, "Hugo", role_id=str(company["officer"].id), effective_date=later)
@@ -277,13 +350,128 @@ class TestReactivating:
         assert reactivate(company, company["handler"]).json()["chart"] is None
         assert Person.objects.get(full_name="Hugo").end_date == yesterday
 
-    def test_a_login_that_is_a_member_again_brings_its_person_back_at_the_next_read(self, company):
+    def test_a_login_that_is_a_member_again_brings_its_person_back_within_a_minute(self, company):
         leave(company, company["handler"])
         listing(company)
-        # Made active some other way (Plane's own views, a command): the next read of the chart catches it.
+        # Made active by a path that sends no signal: caught once the last look is a minute old (ADR 0050).
         WorkspaceMember.objects.filter(workspace=company["ws"], member=company["handler"]).update(is_active=True)
+        assert next(p for p in listing(company)["people"] if p["full_name"] == "Hugo")["status"] == "left"
+        cache.delete(logins.synced_key(company["ws"].id))
         hugo = next(p for p in listing(company)["people"] if p["full_name"] == "Hugo")
         assert hugo["status"] == "active" and hugo["end_date"] is None
         assert Audit.objects.get(action="person_returned_to_workspace").actor_name == "System"
         assert jobs.run_for(company["ws"], ["sync logins"]) == {"sync logins": 0}
 
+
+@pytest.mark.django_db
+class TestHowOftenItLooks:
+    """The members are looked at once a minute, not on every request (ADR 0050)."""
+
+    def test_once_a_minute_and_at_once_after_a_change(self, company):
+        with patch.object(logins, "sync", wraps=logins.sync) as looked:
+            listing(company)
+            listing(company)
+            assert looked.call_count == 1
+            leave(company, company["handler"])
+            listing(company)
+            assert looked.call_count == 2
+
+    def test_a_look_that_failed_is_made_again_at_the_next_read(self, company):
+        today = workspace_today(company["ws"])
+        failing = patch.object(logins, "sync", side_effect=RuntimeError("the database went away"))
+        with failing, pytest.raises(RuntimeError):
+            logins.sync_if_due(company["ws"], today)
+        with patch.object(logins, "sync", wraps=logins.sync) as looked:
+            assert logins.sync_if_due(company["ws"], today) is True
+            assert looked.call_count == 1
+
+    def test_someone_who_just_joined_is_in_the_chart_at_their_first_request(self, company):
+        Person.objects.create(
+            workspace=company["ws"],
+            full_name="Nour",
+            email="newcomer@example.com",
+            role=company["handler_role"],
+            start_date=workspace_today(company["ws"]),
+        )
+        members = WorkspaceMember.objects.filter(workspace=company["ws"], member=company["newcomer"])
+        members.update(is_active=False)
+        listing(company)
+        # Joined by a path that sends no signal, in the same minute.
+        members.update(is_active=True)
+        listing(company, "newcomer")
+        assert Person.objects.get(full_name="Nour").user == company["newcomer"]
+
+
+@pytest.mark.django_db
+class TestInvitingSeveral:
+    """Plane's Invite form for the instance admin: several people at once, each placed in the chart."""
+
+    INVITE = URL + "invite/"
+
+    @pytest.fixture(autouse=True)
+    def super_user(self, company):
+        """The instance admin is an admin of the workspace, as the super user is: Plane's admins invite."""
+        WorkspaceMember.objects.filter(workspace=company["ws"], member=company["hr"]).update(role=20)
+
+    def rows(self, company):
+        return [
+            {
+                "email": "Nina@Example.com",
+                "invite_role": 15,
+                "full_name": "Nina",
+                "role_id": str(company["handler_role"].id),
+            },
+            {"email": "omar@example.com", "invite_role": 5},
+        ]
+
+    def test_each_is_invited_and_the_placed_ones_join_the_chart_when_they_join(self, company):
+        answer = client_for(company["hr"]).post(self.INVITE, {"people": self.rows(company)}, format="json")
+        assert answer.status_code == 201, answer.json()
+        assert answer.json()["invited"] == 2 and len(answer.json()["added"]) == 1
+        emails = set(WorkspaceMemberInvite.objects.filter(workspace=company["ws"]).values_list("email", flat=True))
+        assert emails == {"nina@example.com", "omar@example.com"}
+        nina = next(p for p in listing(company)["people"] if p["full_name"] == "Nina")
+        assert nina["status"] == "invited"
+        assert sorted(Audit.objects.filter(action="invitation_sent").values_list("summary", flat=True)) == [
+            "Invited nina@example.com to the workspace as Member, from the org chart",
+            "Invited omar@example.com to the workspace as Guest",
+        ]
+
+    def test_a_review_sends_nothing(self, company):
+        answer = client_for(company["hr"]).post(
+            self.INVITE + "?review=1", {"people": self.rows(company)}, format="json"
+        )
+        assert answer.status_code == 200, answer.json()
+        reviews = answer.json()["reviews"]
+        assert reviews[0]["role"]["name"] == "Handler" and reviews[1] is None
+        assert not WorkspaceMemberInvite.objects.filter(workspace=company["ws"]).exists()
+        assert not Person.objects.filter(full_name="Nina").exists()
+
+    def test_all_or_none_and_the_refusal_names_the_person(self, company):
+        rows = self.rows(company) + [{"email": "handler@example.com", "invite_role": 15}]
+        answer = client_for(company["hr"]).post(self.INVITE, {"people": rows}, format="json")
+        assert answer.status_code == 409
+        assert answer.json()["error"].startswith("handler@example.com: handler@example.com is already a member")
+        assert not WorkspaceMemberInvite.objects.filter(workspace=company["ws"]).exists()
+        assert not Person.objects.filter(full_name="Nina").exists()
+
+    def test_an_address_twice_is_refused(self, company):
+        rows = [{"email": "omar@example.com", "invite_role": 5}, {"email": "OMAR@example.com", "invite_role": 15}]
+        answer = client_for(company["hr"]).post(self.INVITE, {"people": rows}, format="json")
+        assert answer.status_code == 400
+        assert answer.json()["error"] == "omar@example.com is in the list twice (people 1 and 2)."
+
+    def test_an_admin_gives_a_role_and_nothing_else_of_the_chart(self, company):
+        rows = [
+            {
+                "email": "nina@example.com",
+                "invite_role": 15,
+                "full_name": "Nina",
+                "role_id": str(company["handler_role"].id),
+            }
+        ]
+        assert client_for(company["admin"]).post(self.INVITE, {"people": rows}, format="json").status_code == 201
+        later = [{**rows[0], "email": "omar@example.com", "full_name": "Omar", "start_date": "2030-01-01"}]
+        assert client_for(company["admin"]).post(self.INVITE, {"people": later}, format="json").status_code == 403
+        # A member does not invite.
+        assert client_for(company["handler"]).post(self.INVITE, {"people": rows}, format="json").status_code == 403

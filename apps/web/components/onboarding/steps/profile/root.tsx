@@ -46,6 +46,9 @@ export type TProfileSetupFormValues = {
 };
 
 const authService = new AuthService();
+// TEAMOS: begin (the name row is hidden when the account is named by its invitation: ADR 0022)
+const teamosNameRowClass = (named: boolean) => (named ? "[&>*:first-child]:hidden" : "");
+// TEAMOS: end
 
 const defaultValues: Partial<TProfileSetupFormValues> = {
   first_name: "",
@@ -61,6 +64,7 @@ export const ProfileSetupStep = observer(function ProfileSetupStep({ handleStepC
   const [isImageUploadModalOpen, setIsImageUploadModalOpen] = useState(false);
   // store hooks
   const { data: user, updateCurrentUser } = useUser();
+  const [teamosNamed] = useState(() => Boolean(user?.first_name?.trim())); // TEAMOS: named by its invitation
   const { updateUserProfile } = useUserProfile();
   const { config: instanceConfig } = useInstance();
   // form info
@@ -196,10 +200,14 @@ export const ProfileSetupStep = observer(function ProfileSetupStep({ handleStepC
             label={userAvatar ? "Change image" : "Upload image"}
           />
         </div>
-        <div className="flex w-full flex-col gap-6">
+        {/* TEAMOS: begin (no name field when the account has one, taken from its invitation: ADR 0022) */}
+        {/* <div className="flex w-full flex-col gap-6"> */}
+        <div className={`flex w-full flex-col gap-6 ${teamosNameRowClass(teamosNamed)}`}>
+          {/* TEAMOS: end */}
           {/* Name Input */}
           <Controller
             control={control}
+            disabled={teamosNamed} // TEAMOS: the name from its invitation is kept, not asked (ADR 0022)
             name="first_name"
             rules={{
               required: "Name is required",

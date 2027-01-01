@@ -157,6 +157,13 @@ def sanitize_order_by(value, allowed_fields, default="-created_at"):
 
 
 def order_issue_queryset(issue_queryset, order_by_param="-created_at"):
+    # TEAMOS: begin (the table sorts by a template field: order_by=teamos_field__<field id>)
+    from plane.teamos.table_columns import order_by_field
+
+    by_field = order_by_field(issue_queryset, order_by_param)
+    if by_field is not None:
+        return by_field
+    # TEAMOS: end
     # Reject any field that is not in the allowlist before building the queryset.
     # An unrecognised value is silently replaced with the safe default so callers
     # receive consistent output rather than an ORM error or data leak.

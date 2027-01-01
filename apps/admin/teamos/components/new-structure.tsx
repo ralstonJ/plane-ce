@@ -126,6 +126,7 @@ export function NewRole({
 }: TCreator & { departmentId: string | null; aboveRank: number | null; title: string }) {
   const levels = aboveRank === null ? people.levels : people.levels.filter((l) => l.rank < aboveRank);
   const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
   const [departmentId, setDepartmentId] = useState<string | null>(fixedDepartment);
   const [levelId, setLevelId] = useState<string | null>(levels.length ? null : NEW);
   const [levelName, setLevelName] = useState("");
@@ -137,7 +138,8 @@ export function NewRole({
   // Where the role's level is (or will be, once added): it reports to a role above that.
   const rank =
     levelId === NEW ? (aboveRank ?? people.levels.length + 1) : people.levels.find((l) => l.id === levelId)?.rank;
-  const above = rank === undefined ? [] : people.roles.filter((r) => r.level.rank < rank);
+  // Nobody new reports to a deactivated role.
+  const above = rank === undefined ? [] : people.roles.filter((r) => r.level.rank < rank && r.is_active);
 
   const add = () => {
     if (busy) return;
@@ -159,6 +161,7 @@ export function NewRole({
         const id = await addRole({
           workspace,
           name: name.trim(),
+          description: description.trim(),
           department_id: departmentId,
           level_id: level,
           reports_to_role_id: above.some((r) => r.id === reportsTo) ? reportsTo : null,
@@ -188,6 +191,15 @@ export function NewRole({
         }
         value={name}
         onChange={(event) => setName(event.target.value)}
+      />
+      <InputField
+        size="lg"
+        orientation="vertical"
+        name="new_role_description"
+        label="Short description"
+        description="What the job is, in a line. Optional."
+        value={description}
+        onChange={(event) => setDescription(event.target.value)}
       />
       {!fixedDepartment && (
         <SelectField<string>

@@ -14,6 +14,7 @@ import { useHome } from "@/hooks/store/use-home";
 import { useUserProfile, useUser } from "@/hooks/store/user";
 // plane web imports
 import { TourRoot } from "@/components/onboarding/tour/root";
+import { TEAMOS_SHOWS_WELCOME } from "@/teamos/components/welcome"; // TEAMOS: no welcome dialog over Home
 // local imports
 import { DashboardWidgets } from "./home-dashboard-widgets";
 import { UserGreetingsView } from "./user-greetings";
@@ -47,7 +48,10 @@ export const WorkspaceHomeView = observer(function WorkspaceHomeView() {
   // TODO: refactor loader implementation
   return (
     <>
-      {currentUserProfile && !currentUserProfile.is_tour_completed && (
+      {/* TEAMOS: begin (no welcome dialog, and so no product tour, over Home) */}
+      {/* {currentUserProfile && !currentUserProfile.is_tour_completed && ( */}
+      {TEAMOS_SHOWS_WELCOME && currentUserProfile && !currentUserProfile.is_tour_completed && (
+        // TEAMOS: end
         <div className="fixed top-0 left-0 z-20 grid h-full w-full place-items-center overflow-y-auto bg-backdrop transition-opacity">
           <TourRoot onComplete={handleTourCompleted} />
         </div>

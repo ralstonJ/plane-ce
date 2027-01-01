@@ -155,3 +155,26 @@ class TestRetries:
         hooks.on_activity("works")(lambda workspace, rows: "done")
         assert tasks.on_activity(TestReactions().rows(issue, create_user), None, None, 0) == {"works": "done"}
         assert requeued == []
+
+
+@pytest.mark.django_db
+def test_plane_s_tasks_are_queued_only_after_the_commit(project, create_user, django_capture_on_commit_callbacks):
+    """A worker that ran before the commit would not find the work item, and drop its history and notifications:
+    what plane.py queues waits for the caller's transaction (work_tasks, hooks, jobs, intake hooks call it in one)."""
+    from unittest.mock import patch
+
+    from plane.bgtasks.issue_activities_task import issue_activity as activity
+    from plane.bgtasks.issue_description_version_task import issue_description_version_task
+    from plane.bgtasks.webhook_task import model_activity
+    from plane.teamos.plane import add_comment, create_work_item, update_work_item
+
+    with patch.object(activity, "delay") as a, patch.object(model_activity, "delay") as m:
+        with patch.object(issue_description_version_task, "delay") as d:
+            with django_capture_on_commit_callbacks(execute=False) as callbacks:
+                issue = create_work_item(create_user, project, {"name": "Quay survey"})
+                update_work_item(create_user, issue, {"priority": "high"})
+                add_comment(create_user, issue, "<p>Booked</p>")
+            assert (a.call_count, m.call_count, d.call_count) == (0, 0, 0)
+            for callback in callbacks:
+                callback()
+            assert (a.call_count, m.call_count, d.call_count) == (3, 3, 1)

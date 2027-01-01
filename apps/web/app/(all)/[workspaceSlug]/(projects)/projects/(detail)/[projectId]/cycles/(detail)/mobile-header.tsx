@@ -10,7 +10,10 @@ import { useParams } from "next/navigation";
 // plane imports
 import { EIssueFilterType, ISSUE_LAYOUTS, ISSUE_DISPLAY_FILTERS_BY_PAGE } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
-import { BoardOutline, CalendarOutline, ChevronDownOutline, ListOutline } from "@makeplane/propel/icons";
+// TEAMOS: begin (the board and list icons went with their layouts)
+// import { BoardOutline, CalendarOutline, ChevronDownOutline, ListOutline } from "@makeplane/propel/icons";
+import { CalendarOutline, ChevronDownOutline } from "@makeplane/propel/icons";
+// TEAMOS: end
 import type { IIssueDisplayFilterOptions, IIssueDisplayProperties, EIssueLayoutTypes } from "@plane/types";
 import { EIssuesStoreType } from "@plane/types";
 import { Icon } from "@makeplane/propel/components/icon";
@@ -25,8 +28,10 @@ import { useIssues } from "@/hooks/store/use-issues";
 import { useProject } from "@/hooks/store/use-project";
 
 const SUPPORTED_LAYOUTS = [
-  { key: "list", titleTranslationKey: "issue.layouts.list", icon: ListOutline },
-  { key: "kanban", titleTranslationKey: "issue.layouts.kanban", icon: BoardOutline },
+  // TEAMOS: begin (the list and the board are not offered; the entries here stand in the order of ISSUE_LAYOUTS)
+  // { key: "list", titleTranslationKey: "issue.layouts.list", icon: ListOutline },
+  // { key: "kanban", titleTranslationKey: "issue.layouts.kanban", icon: BoardOutline },
+  // TEAMOS: end
   { key: "calendar", titleTranslationKey: "issue.layouts.calendar", icon: CalendarOutline },
 ];
 

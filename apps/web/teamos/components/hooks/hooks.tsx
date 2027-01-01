@@ -6,7 +6,7 @@
 /**
  * A project's inbound webhooks, in Plane's project settings ("Hooks", after Templates): the list, the hook's form
  * with its mapping, the secret shown once, and the confirmations for a new secret and a removal. The hook's own
- * page, with its delivery log, is hook.tsx.
+ * page, with its delivery log, is hook.tsx; a table imported from a CSV file, table.tsx.
  */
 
 import { useState } from "react";
@@ -28,11 +28,14 @@ import {
 import { InputField } from "@makeplane/propel/components/input-field";
 import { SelectField } from "@makeplane/propel/components/select-field";
 import { setToast } from "@plane/blocks/toast";
+import { ExportButton, ImportButton } from "@/teamos/components/setup-file";
+import { setupFileService } from "@/teamos/services/setup-file.service";
 import { copyTextToClipboard, renderFormattedDate, renderFormattedTime } from "@plane/utils";
 import { PageError } from "@/teamos/components/page-error";
 import { RowActions, StructureDialog, StructureTable, cell } from "@/teamos/components/structure/common";
 import { toTeamosError } from "@/teamos/services/api.service";
 import { TeamosHooksService } from "@/teamos/services/hooks.service";
+import { ImportTableButton } from "./table";
 import type {
   TTeamosDeliveryResult,
   TTeamosHook,
@@ -68,9 +71,17 @@ export const TARGET_HELP: Record<TTeamosHookTarget, { example: string; hint?: st
     example: "{alert.due}",
     hint: "YYYY-MM-DD, or a date and time whose day in the workspace's time zone is taken. {$now}: when it came.",
   },
+  created_at: {
+    example: "{alert.created}",
+    hint: "When the sender made it: a date, or a date and time. Empty: when it came. For Notion: {created_time}.",
+  },
+  completed_at: {
+    example: "{alert.closed}",
+    hint: "When the sender completed it: a date, or a date and time. Used for a completed work item when it is earlier than when it came. For Notion: a date property, or {last_edited_time}.",
+  },
   assignees: {
     example: "{alert.owner}",
-    hint: "Addresses of people who can be assigned in the project: one, a list, or several with commas.",
+    hint: "Addresses of people who can be assigned in the project: one, a list, or several with commas. Anyone else is refused, unless a field below keeps the same value: then they are left out.",
   },
   state: { example: "{alert.status}", hint: "The name of one of the project's states, in any case, such as Done." },
   external_id: {
@@ -319,7 +330,7 @@ export function HookDialog({
         <p className="text-body-xs-regular text-tertiary">
           Name a field of the sender's JSON in braces, by its path: {"{alert.title}"}, or {"{alert.tags.0}"} for the
           first of a list. Text around it is kept: "Disk full on {"{alert.host}"}". A part left empty, or empty in a
-          delivery, keeps the template's. {"{$now}"} is when the record came.
+          delivery, keeps the template's. {"{$now}"} is when the record came, {"{$today}"} its day.
         </p>
         {data.targets.map((target) => (
           <InputField
@@ -535,19 +546,28 @@ export function TeamosProjectHooks({ workspaceSlug, projectId }: { workspaceSlug
   return (
     <section aria-labelledby="teamos-hooks" className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex max-w-3xl flex-col gap-1">
-          <h2 id="teamos-hooks" className="text-body-md-medium text-primary">
-            Hooks
-          </h2>
-          <p className="text-body-sm-regular text-secondary">
-            Inbound webhooks of the {data.project.name} project ({data.project.identifier}): another system posts its
-            own JSON to a hook's address, with the hook's secret, and a work item is made from it, or updated when the
-            same id comes again. A hook can also pull its records from a source itself, such as a Notion database, and
-            hooks that share a match key work on the same work items (a clock-in and its clock-out). The System user
-            makes them, with the template's rules. Each hook's page has its source and its delivery log.
-          </p>
+        <h2 id="teamos-hooks" className="text-body-md-medium text-primary">
+          Hooks
+        </h2>
+        <div className="flex flex-wrap gap-2">
+          <ExportButton
+            what="the hooks"
+            fileName={`${data.project.identifier}-hooks`}
+            onExport={() => setupFileService.ofProject(workspaceSlug, projectId, "hooks")}
+          />
+          <ImportButton
+            what="hooks"
+            onImport={(file) => setupFileService.intoProject(workspaceSlug, projectId, "hooks", file)}
+            onDone={() => void mutate()}
+          />
+          <ImportTableButton
+            workspaceSlug={workspaceSlug}
+            projectId={projectId}
+            projectName={data.project.name}
+            onDone={() => void mutate()}
+          />
+          <Button variant="primary" size="sm" stretch="auto" label="Add a hook" onClick={actions.add} />
         </div>
-        <Button variant="primary" size="sm" stretch="auto" label="Add a hook" onClick={actions.add} />
       </div>
       <StructureTable head={["Hook", "Template", "Secret", "Last delivery", ""]} empty="No hooks yet.">
         {data.hooks.map((hook) => (

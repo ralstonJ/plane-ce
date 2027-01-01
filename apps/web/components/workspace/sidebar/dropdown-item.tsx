@@ -25,15 +25,20 @@ type TProps = {
   handleItemClick: () => void;
   handleWorkspaceNavigation: (workspace: IWorkspace) => void;
   handleClose: () => void;
-  /** teamos: only the instance admin sees Settings and Invite members. */
+  /** TEAMOS: only the instance admin sees Settings; every admin of the workspace sees Invite members. */
   isInstanceAdmin: boolean;
 };
 const SidebarDropdownItem = observer(function SidebarDropdownItem(props: TProps) {
-  const { workspace, activeWorkspace, handleItemClick, handleWorkspaceNavigation, handleClose, isInstanceAdmin } = props;
+  const { workspace, activeWorkspace, handleItemClick, handleWorkspaceNavigation, handleClose, isInstanceAdmin } =
+    props;
   // hooks
   const { t } = useTranslation();
   // derived values
   const isActiveWorkspace = workspace.id === activeWorkspace?.id;
+  // TEAMOS: begin (Settings is the instance admin's; Invite members is every admin's)
+  const teamosShowsSettings =
+    isInstanceAdmin && [EUserPermissions.ADMIN, EUserPermissions.MEMBER].includes(workspace?.role);
+  // TEAMOS: end
 
   return (
     <div
@@ -74,9 +79,9 @@ const SidebarDropdownItem = observer(function SidebarDropdownItem(props: TProps)
           ) : null}
         </div>
       </Menu.Item>
-      {isActiveWorkspace && isInstanceAdmin && (
+      {isActiveWorkspace /* TEAMOS: each button below says who sees it */ && (
         <div className="flex flex-wrap gap-2">
-          {[EUserPermissions.ADMIN, EUserPermissions.MEMBER].includes(workspace?.role) && (
+          {teamosShowsSettings /* TEAMOS: Settings, the instance admin's */ && (
             <Menu.Item
               render={
                 <Button

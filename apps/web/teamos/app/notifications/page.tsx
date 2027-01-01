@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import useSWR, { mutate } from "swr";
@@ -67,24 +67,49 @@ function Preferences({ slug }: { slug: string }) {
     revalidateOnFocus: false,
   });
   const p = prefs.data;
-  const save = async (change: { channel?: TTeamosChannel; muted?: string[] }) => {
+  // The saves go one after another, and only the last answer is shown, so an answer that comes late never undoes a
+  // newer change. A toggle builds on the list the toggles before it asked for, not on the last answer: two quick
+  // toggles keep both.
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const waiting = useRef(0);
+  const asked = useRef<string[] | null>(null);
+  const send = async (change: { channel?: TTeamosChannel; muted?: string[] }) => {
     try {
       const answer = await notificationsService.setPrefs(slug, change);
-      await prefs.mutate(answer, { revalidate: false });
+      if (waiting.current === 1) {
+        asked.current = null;
+        await prefs.mutate(answer, { revalidate: false });
+      }
     } catch (failure) {
+      asked.current = null;
       setToast({ type: "error", title: "Not saved", message: toTeamosError(failure).message });
+      await prefs.mutate();
+    } finally {
+      waiting.current -= 1;
     }
   };
-  const toggle = (current: TTeamosNotificationPrefs, key: string, on: boolean) =>
-    save({ muted: on ? current.muted.filter((k) => k !== key) : [...current.muted, key] });
+  const save = (change: { channel?: TTeamosChannel; muted?: string[] }) => {
+    waiting.current += 1;
+    queue.current = queue.current.then(() => send(change));
+    return queue.current;
+  };
+  const toggle = (current: TTeamosNotificationPrefs, key: string, on: boolean) => {
+    const before = (asked.current ?? current.muted).filter((k) => k !== key);
+    const muted = on ? before : [...before, key];
+    asked.current = muted;
+    void prefs.mutate(
+      { ...current, muted, kinds: current.kinds.map((kind) => ({ ...kind, on: !muted.includes(kind.key) })) },
+      { revalidate: false }
+    );
+    return save({ muted });
+  };
 
   return (
     <section aria-label="How you are told" className="flex max-w-2xl flex-col gap-4">
       <div className="flex flex-col gap-1">
         <h2 className="text-body-md-medium text-primary">How you are told</h2>
         <p className="text-body-sm-regular text-secondary">
-          Your own choice, in this workspace. Plane's Inbox keeps its own notifications, of changes people make in
-          Plane's screens.
+          Plane's Inbox keeps its own notifications, of changes people make in Plane's screens.
         </p>
       </div>
       {prefs.error && (
@@ -187,13 +212,7 @@ export default function TeamosNotificationsPage() {
     <>
       <PageHead title="Notifications" />
       <div className="flex size-full flex-col gap-6 overflow-y-auto p-6">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-h4-semibold text-primary">Notifications</h1>
-          <p className="max-w-xl text-body-sm-regular text-secondary">
-            What TeamOS tells you: tasks given to you or taken from you, deadlines, escalations, mentions, a new task in
-            your department's queue, and a new manager.
-          </p>
-        </div>
+        <h1 className="text-h4-semibold text-primary">Notifications</h1>
 
         <section aria-label="Inbox" className="flex max-w-3xl flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-3">

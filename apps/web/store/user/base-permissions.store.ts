@@ -19,6 +19,7 @@ import { EUserWorkspaceRoles } from "@plane/types";
 // plane web imports
 import { WorkspaceService } from "@/services/workspace.service";
 import type { RootStore } from "@/store/root.store";
+import { teamosRefuses } from "@/teamos/components/permissions/refuses"; // TEAMOS: a member who only reads
 // services
 import projectMemberService from "@/services/project/project-member.service";
 import userService from "@/services/user.service";
@@ -200,6 +201,7 @@ export class BaseUserPermissionStore implements IBaseUserPermissionStore {
     const { workspaceSlug: currentWorkspaceSlug, projectId: currentProjectId } = this.store.router;
     if (!workspaceSlug) workspaceSlug = currentWorkspaceSlug;
     if (!projectId) projectId = currentProjectId;
+    if (teamosRefuses(this.store.teamos.access, workspaceSlug, level, allowPermissions)) return false; // TEAMOS: a member who only reads changes nothing in a project (ADR 0021)
 
     let currentUserRole: TUserPermissions | undefined = undefined;
 

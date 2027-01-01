@@ -34,6 +34,7 @@ import { convertToISODateString } from "@plane/utils";
 import { CycleService } from "@/services/cycle.service";
 import { IssueArchiveService, IssueService } from "@/services/issue";
 import { ModuleService } from "@/services/module.service";
+import { teamosCalendarDay, teamosKeepDay } from "@/teamos/components/work-items/calendar-day"; // TEAMOS: any date
 //
 import type { IIssueRootStore } from "../root.store";
 import {
@@ -290,6 +291,9 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
 
     const layout = displayFilters?.layout;
 
+    // TEAMOS: begin (the date the calendar shows the work items by, the due date unless another is chosen)
+    if (layout === EIssueLayoutTypes.CALENDAR) return teamosCalendarDay(displayFilters);
+    // TEAMOS: end
     return layout === EIssueLayoutTypes.CALENDAR
       ? "target_date"
       : [EIssueLayoutTypes.LIST, EIssueLayoutTypes.KANBAN]?.includes(layout)
@@ -341,7 +345,10 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
 
     if (!groupBy) return;
 
-    return ISSUE_GROUP_BY_KEY[groupBy];
+    // TEAMOS: begin (the calendar's group is the work item's own property, whichever date it shows)
+    // return ISSUE_GROUP_BY_KEY[groupBy];
+    return ISSUE_GROUP_BY_KEY[groupBy] ?? (groupBy as keyof TIssue);
+    // TEAMOS: end
   }
 
   // The Issue Property corresponding to the sub group by value
@@ -498,6 +505,7 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
   onfetchNexIssues(issuesResponse: TIssuesResponse, groupId?: string, subGroupId?: string) {
     // Process the Issue Response to get the following data from it
     const { issueList, groupedIssues, groupedIssueCount } = this.processIssueResponse(issuesResponse);
+    teamosKeepDay(issueList, this.groupBy, groupId); // TEAMOS: more of one day of the calendar
 
     // The Issue list is added to the main Issue Map
     this.rootIssueStore.issues.addIssue(issueList);
@@ -1764,6 +1772,9 @@ export abstract class BaseIssuesStore implements IBaseIssuesStore {
   }
 
   issuesSortWithOrderBy = (issueIds: string[], key: TIssueOrderByOptions | undefined): string[] => {
+    // TEAMOS: begin (a template field's order is the server's: the ids stay as they came)
+    if (key?.replace(/^-/, "").startsWith("teamos_field__")) return issueIds;
+    // TEAMOS: end
     const issues = this.rootIssueStore.issues.getIssuesByIds(issueIds, this.isArchived ? "archived" : "un-archived");
     const array = orderBy(issues, (issue) => convertToISODateString(issue["created_at"]), ["desc"]);
 

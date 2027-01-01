@@ -22,7 +22,8 @@ export class TeamosTasksService extends TeamosAPIService {
     return this.read<TTeamosTasksProject>(`${this.base(workspaceSlug)}tasks/project/`);
   }
 
-  async pickProject(workspaceSlug: string, projectId: string): Promise<TTeamosTasksProject & { done: string }> {
+  /** `done` lists what picking it did, as parts of one sentence ("added 3 members of the workspace to it"). */
+  async pickProject(workspaceSlug: string, projectId: string): Promise<TTeamosTasksProject & { done: string[] }> {
     return this.send("put", `${this.base(workspaceSlug)}tasks/project/`, { project_id: projectId });
   }
 

@@ -18,6 +18,7 @@ import { Loader } from "@plane/blocks/skeleton";
 // hooks
 import { useIssueDetail } from "@/hooks/store/use-issue-detail";
 import { useUserPermissions } from "@/hooks/store/user";
+import { TEAMOS_READS } from "@/teamos/components/permissions/refuses"; // TEAMOS: a member who only reads
 
 export type TIssueSubscription = {
   workspaceSlug: string;
@@ -42,7 +43,7 @@ export const IssueSubscription = observer(function IssueSubscription(props: TIss
 
   const isSubscribed = getSubscriptionByIssueId(issueId);
   const isEditable = allowPermissions(
-    [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
+    [EUserPermissions.ADMIN, EUserPermissions.MEMBER, TEAMOS_READS], // TEAMOS: a member who only reads still subscribes
     EUserPermissionsLevel.PROJECT,
     workspaceSlug,
     projectId

@@ -27,6 +27,7 @@ import { authErrorHandler, EAuthenticationErrorCodes, passwordErrors } from "@/h
 import { useUser } from "@/hooks/store/user";
 // services
 import { AuthService } from "@/services/auth.service";
+import { TeamosTwoFactor } from "@/teamos/components/profile/two-factor"; // TEAMOS: two-factor sign-in (ADR 0028)
 
 export interface FormValues {
   old_password: string;
@@ -350,6 +351,7 @@ export const SecurityProfileSettings = observer(function SecurityProfileSettings
           </div>
         </div>
       </form>
+      <TeamosTwoFactor /> {/* TEAMOS: two-factor sign-in (ADR 0028) */}
     </div>
   );
 });

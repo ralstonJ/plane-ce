@@ -68,7 +68,7 @@ class TestCreating:
         issue = create(
             claims, teamos={"template_id": survey["id"], "values": {"workshop_name": "Harbour", "visit": "2026-12-14"}}
         ).json()
-        fields = client_for(claims["hr"]).get(fields_url(claims, issue["id"])).json()["fields"]
+        fields = client_for(claims["handler"]).get(fields_url(claims, issue["id"])).json()["fields"]
         assert [(f["label"], f["value"], f["text"]) for f in fields] == [
             ("Workshop name", "Harbour", "Harbour"),
             ("Cover", None, ""),

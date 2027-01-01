@@ -10,7 +10,9 @@ workspaces in God mode: a second admin could otherwise make them a guest or put 
 could leave by mistake. The same holds in each project they are a member of. Plane's member views call
 these in marked lines, before their own checks, so this reason is the one given: the workspace's
 (app/views/workspace/member.py), the project's Remove and Leave (app/views/project/member.py) and the
-public API's project member delete (api/views/member.py). Everything else stays Plane's (who may change
+public API's project member delete (api/views/member.py). A change that removes without saying so is
+refused the same way (refuse_project_edit): the web app's PATCH that switches the membership off, and the
+public API's that gives the row to someone else. Everything else stays Plane's (who may change
 roles or remove members at all, the last admin, the only admin of a project).
 
 The super user. The instance admin is the company's super user: only they may make someone an admin of the
@@ -82,6 +84,16 @@ def refuse_project_removal(membership):
     return _refusal(membership, PROJECT_REMOVE_LOCKED)
 
 
+def refuse_project_edit(membership, data):
+    """For a ProjectMember changed with PATCH: switching it off, or giving the row to another person, takes the
+    member out of the project as Remove does. Their project role stays Plane's to change."""
+    if not isinstance(data, dict) and not hasattr(data, "get"):
+        return None
+    off = "is_active" in data and str(data.get("is_active")).strip().lower() in ("false", "0", "none", "")
+    moved = data.get("member") not in (None, "") and str(data.get("member")) != str(membership.member_id)
+    return _refusal(membership, PROJECT_REMOVE_LOCKED) if off or moved else None
+
+
 def refuse_project_leaving(membership):
     return _refusal(membership, PROJECT_LEAVE_LOCKED)
 
@@ -94,9 +106,14 @@ def _role(value, default=ROLE.GUEST.value):
         return default
 
 
+# Only the super user (the instance admin) invites admins, changes roles and removes admins. Plane's own tests turn
+# this off (plane_tests.py), since they are written for Plane's rule, where any workspace admin may.
+SUPER_USER_ONLY_ROLES = True
+
+
 def _super_user_only(user, message):
-    """None for the instance admin; else 403 with the reason."""
-    if is_instance_admin(user.id):
+    """None for the instance admin, or for anyone when SUPER_USER_ONLY_ROLES is off; else 403 with the reason."""
+    if not SUPER_USER_ONLY_ROLES or is_instance_admin(user.id):
         return None
     return Response({"error": message, "error_code": SUPER_USER_ONLY}, status=status.HTTP_403_FORBIDDEN)
 
@@ -116,6 +133,19 @@ def refuse_admin_role_change(user, membership, role):
     if _role(role, default=membership.role) >= ROLE.ADMIN.value:
         return _super_user_only(user, PROMOTE_ADMIN)
     return _super_user_only(user, ROLE_CHANGE_SUPER_USER)
+
+
+def member_fields(role):
+    """For Plane's members list and member view: the serializer for a reader of this role, or None for a guest
+    (Plane's own fields then: id, member and role). An admin gets every member's email and sign-in method; a member
+    gets their names, role, whether they are active and when they joined, without the email (UserLiteSerializer)."""
+    from plane.app.serializers import WorkspaceMemberAdminSerializer, WorkSpaceMemberSerializer
+
+    if role >= ROLE.ADMIN.value:
+        return WorkspaceMemberAdminSerializer
+    if role >= ROLE.MEMBER.value:
+        return WorkSpaceMemberSerializer
+    return None
 
 
 ROLE_NAMES = {ROLE.ADMIN.value: "admin", ROLE.MEMBER.value: "member", ROLE.GUEST.value: "guest"}

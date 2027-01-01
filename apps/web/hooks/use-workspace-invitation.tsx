@@ -9,11 +9,18 @@ import type { Control, FieldArrayWithId, FormState, UseFormWatch } from "react-h
 import { useFieldArray, useForm } from "react-hook-form";
 // plane imports
 import { EUserPermissions } from "@plane/constants";
+import type { TTeamosInviteName } from "@/teamos/components/invitations/invite-names"; // TEAMOS: ADR 0022
 
+// TEAMOS: begin (each address carries the name of whom it invites: ADR 0022)
+// type EmailRole = {
+//   email: string;
+//   role: EUserPermissions;
+// };
 type EmailRole = {
   email: string;
   role: EUserPermissions;
-};
+} & TTeamosInviteName;
+// TEAMOS: end
 
 export type InvitationFormValues = {
   emails: EmailRole[];

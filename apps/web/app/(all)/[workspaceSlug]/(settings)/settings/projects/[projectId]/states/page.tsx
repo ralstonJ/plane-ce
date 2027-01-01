@@ -16,6 +16,7 @@ import { SettingsHeading } from "@/components/settings/heading";
 // hook
 import { useProject } from "@/hooks/store/use-project";
 import { useUserPermissions } from "@/hooks/store/user";
+import { TeamosStatesFile } from "@/teamos/components/states-file"; // TEAMOS: Export and Import of the states
 // local imports
 import type { Route } from "./+types/page";
 import { StatesProjectSettingsHeader } from "./header";
@@ -48,6 +49,7 @@ function StatesSettingsPage({ params }: Route.ComponentProps) {
           title={t("project_settings.states.heading")}
           description={t("project_settings.states.description")}
           docHref={SETTINGS_DOCS_URLS.states}
+          control={<TeamosStatesFile workspaceSlug={workspaceSlug} projectId={projectId} />} // TEAMOS: Export and Import of the states
         />
         <div className="mt-6">
           <ProjectStateRoot workspaceSlug={workspaceSlug} projectId={projectId} />

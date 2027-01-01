@@ -62,6 +62,37 @@ register(
 )
 
 
+register(
+    Template(
+        key="goals",
+        name="Company goals",
+        description=(
+            "How the company is doing against its goals this quarter: each company goal with the people who "
+            "exceeded, met or did not meet their goals under it."
+        ),
+        widgets=(("goal_progress", "Company goals", {}, 12, 4),),
+    )
+)
+
+
+register(
+    Template(
+        key="sprints",
+        name="Sprints",
+        description=(
+            "For projects that use cycles: the work items closed in each sprint and added to it as lines, those "
+            "carried over to a later sprint by assignee, and a row for each sprint; over the last 7, 30 or 90 "
+            "days, or two quarters side by side."
+        ),
+        widgets=(
+            ("sprint_flow", "Closed and added, sprint by sprint", {}, 12, 2),
+            ("sprint_carry", "Carried over, by sprint", {}, 12, 3),
+            ("sprints", "Sprints compared", {}, 12, 3),
+        ),
+    )
+)
+
+
 def listed(access):
     """The templates this member may start from, for New dashboard."""
     return [
