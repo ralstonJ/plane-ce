@@ -22,7 +22,11 @@ import { MemberListFiltersDropdown } from "@/components/project/dropdowns/filter
 import { WorkspaceMembersList } from "@/components/workspace/settings/members-list";
 import { SettingsContentWrapper } from "@/components/settings/content-wrapper";
 import { SettingsHeading } from "@/components/settings/heading";
-import { SendWorkspaceInvitationModal } from "@/components/workspace/members";
+// TEAMOS: begin (Add member also places them in the org chart; Plane's invite stays one click away inside it)
+// import { SendWorkspaceInvitationModal } from "@/components/workspace/members";
+import { TeamosAddMember as SendWorkspaceInvitationModal } from "@/teamos/components/members/add-member";
+import { reasonOr } from "@/teamos/components/auth/reasons";
+// TEAMOS: end
 // hooks
 import { useMember } from "@/hooks/store/use-member";
 import { useWorkspace } from "@/hooks/store/use-workspace";
@@ -69,6 +73,7 @@ const WorkspaceMembersSettingsPage = observer(function WorkspaceMembersSettingsP
         const err = error as Error & { error?: string };
         message = err.error;
       }
+      message ??= reasonOr(error, undefined); // TEAMOS: the server's reason (already invited, admin by the super user)
       setToast({
         type: "error",
         title: "Error!",

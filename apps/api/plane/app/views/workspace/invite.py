@@ -30,6 +30,8 @@ from plane.bgtasks.workspace_invitation_task import workspace_invitation
 from plane.db.models import User, Workspace, WorkspaceMember, WorkspaceMemberInvite
 from plane.utils.cache import invalidate_cache, invalidate_cache_directly
 from plane.utils.host import base_host
+from plane.teamos import invitations as teamos_invitations  # TEAMOS: invitations expire after 7 days
+from plane.teamos import members as teamos_members  # TEAMOS: only the super user invites an admin
 from .. import BaseViewSet
 
 
@@ -67,6 +69,15 @@ class WorkspaceInvitationsViewset(BaseViewSet):
 
         # Get the workspace object
         workspace = Workspace.objects.get(slug=slug)
+        # TEAMOS: begin (only the super user invites an admin; an address already in or invited is named, nothing sent)
+        if refusal := teamos_members.refuse_admin_invite(
+            request.user, [e.get("role", 5) for e in emails if isinstance(e, dict)]
+        ):
+            return refusal
+        if refusal := teamos_invitations.refuse_taken(workspace, emails):
+            return refusal
+        teamos_invitations.clear_expired(workspace, emails)
+        # TEAMOS: end
 
         # Check if user is already a member of workspace
         workspace_members = WorkspaceMember.objects.filter(
@@ -146,6 +157,9 @@ class WorkspaceInvitationsViewset(BaseViewSet):
                 {"error": "You cannot invite a user with higher role"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        role = serializer.validated_data["role"]  # TEAMOS: only the super user makes an invitation admin
+        if refusal := teamos_members.refuse_admin_invite(request.user, [role]):  # TEAMOS: super user
+            return refusal  # TEAMOS: 403, with the reason
 
         serializer.save()
         return Response(serializer.data, status=status.HTTP_200_OK)
@@ -170,7 +184,11 @@ class WorkspaceJoinEndpoint(BaseAPIView):
     )
     @invalidate_cache(path="/api/users/me/settings/", multiple=True)
     def post(self, request, slug, pk):
+        if refusal := teamos_invitations.refuse_gone(slug, pk):  # TEAMOS: cancelled, sent again or accepted
+            return refusal  # TEAMOS: 410, with the reason
         workspace_invite = WorkspaceMemberInvite.objects.get(pk=pk, workspace__slug=slug)
+        if refusal := teamos_invitations.refuse_expired(workspace_invite):  # TEAMOS: past its 7 days
+            return refusal  # TEAMOS: 410, with the reason
 
         token = request.data.get("token", "")
 
@@ -248,7 +266,11 @@ class WorkspaceJoinEndpoint(BaseAPIView):
         )
 
     def get(self, request, slug, pk):
+        if refusal := teamos_invitations.refuse_gone(slug, pk):  # TEAMOS: cancelled, sent again or accepted
+            return refusal  # TEAMOS: 410, with the reason
         workspace_invitation = WorkspaceMemberInvite.objects.get(workspace__slug=slug, pk=pk)
+        if refusal := teamos_invitations.refuse_expired(workspace_invitation):  # TEAMOS: past its 7 days
+            return refusal  # TEAMOS: 410, with the reason
         # Use the public serializer that omits the token and invite_link fields so
         # that an unauthenticated caller cannot retrieve the acceptance token
         # (GHSA-86mg-259g-pwgg / GHSA-gf48-p6jp-cwc4).
@@ -261,9 +283,13 @@ class UserWorkspaceInvitationsViewSet(BaseViewSet):
     model = WorkspaceMemberInvite
 
     def get_queryset(self):
-        return self.filter_queryset(
-            super().get_queryset().filter(email=self.request.user.email).select_related("workspace")
+        # TEAMOS: begin (the person's own invitations, without those past their 7 days)
+        return teamos_invitations.live(
+            self.filter_queryset(
+                super().get_queryset().filter(email=self.request.user.email).select_related("workspace")
+            )
         )
+        # TEAMOS: end
 
     def list(self, request):
         # Self-service route with no `slug`, so the role decorators do not
@@ -276,6 +302,8 @@ class UserWorkspaceInvitationsViewSet(BaseViewSet):
     @invalidate_cache(path="/api/users/me/workspaces/", multiple=True)
     def create(self, request):
         invitations = request.data.get("invitations", [])
+        if refusal := teamos_invitations.refuse_expired_among(invitations, request.user.email):  # TEAMOS: all or none
+            return refusal  # TEAMOS: 410, with the reason
         workspace_invitations = WorkspaceMemberInvite.objects.filter(
             pk__in=invitations, email=request.user.email
         ).order_by("-created_at")

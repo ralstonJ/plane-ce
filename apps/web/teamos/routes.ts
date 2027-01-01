@@ -19,13 +19,36 @@ import type { RouteConfigEntry } from "@react-router/dev/routes";
 const PLANE_APP = "./(all)/layout.tsx";
 const PLANE_WORKSPACE = "./(all)/[workspaceSlug]/layout.tsx";
 const PLANE_WORKSPACE_PAGES = "./(all)/[workspaceSlug]/(projects)/layout.tsx";
+const PLANE_SETTINGS = "./(all)/[workspaceSlug]/(settings)/layout.tsx";
+const PLANE_PROJECT_SETTINGS = "./(all)/[workspaceSlug]/(settings)/settings/projects/layout.tsx";
+const PLANE_ONE_PROJECT_SETTINGS = "./(all)/[workspaceSlug]/(settings)/settings/projects/[projectId]/layout.tsx";
 const OURS = "../teamos/app";
 
 export const teamosRoutes: RouteConfigEntry[] = [
   layout(PLANE_APP, [
     layout(PLANE_WORKSPACE, [
       layout(PLANE_WORKSPACE_PAGES, [
-        layout(`${OURS}/layout.tsx`, [route(":workspaceSlug/teamos", `${OURS}/page.tsx`)]),
+        layout(`${OURS}/layout.tsx`, [
+          route(":workspaceSlug/teamos", `${OURS}/page.tsx`),
+          route(":workspaceSlug/teamos/chart", `${OURS}/chart/page.tsx`),
+          route(":workspaceSlug/teamos/people", `${OURS}/people/page.tsx`),
+          route(":workspaceSlug/teamos/people/:personId", `${OURS}/people/profile.tsx`),
+          route(":workspaceSlug/teamos/structure", `${OURS}/structure/page.tsx`),
+          route(":workspaceSlug/teamos/notifications", `${OURS}/notifications/page.tsx`),
+          route(":workspaceSlug/teamos/dashboards", `${OURS}/dashboards/page.tsx`),
+          route(":workspaceSlug/teamos/dashboards/:dashboardId", `${OURS}/dashboards/dashboard.tsx`),
+          route(":workspaceSlug/teamos/admin", `${OURS}/admin/page.tsx`),
+        ]),
+      ]),
+      // In Plane's project settings, beside its own pages: the project's work item templates and inbound webhooks.
+      layout(PLANE_SETTINGS, [
+        layout(PLANE_PROJECT_SETTINGS, [
+          layout(PLANE_ONE_PROJECT_SETTINGS, [
+            route(":workspaceSlug/settings/projects/:projectId/templates", `${OURS}/templates/page.tsx`),
+            route(":workspaceSlug/settings/projects/:projectId/hooks", `${OURS}/hooks/page.tsx`),
+            route(":workspaceSlug/settings/projects/:projectId/hooks/:hookId", `${OURS}/hooks/hook.tsx`),
+          ]),
+        ]),
       ]),
     ]),
   ]),

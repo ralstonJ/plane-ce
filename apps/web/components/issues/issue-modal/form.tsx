@@ -52,6 +52,7 @@ import { useProjectState } from "@/hooks/store/use-project-state";
 import { useWorkspaceDraftIssues } from "@/hooks/store/workspace-draft";
 import { usePlatformOS } from "@/hooks/use-platform-os";
 import { useProjectIssueProperties } from "@/hooks/use-project-issue-properties";
+import { TeamosTemplatePicker } from "@/teamos/components/work-items/template-picker"; // TEAMOS: templates
 
 export interface IssueFormProps {
   data?: Partial<TIssue>;
@@ -284,12 +285,16 @@ export const IssueFormRoot = observer(function IssueFormRoot(props: IssueFormPro
         ...data,
         ...getValues(),
       } as TWorkspaceDraftIssue);
-    } catch {
+      // TEAMOS: begin (the server's reason, such as a template's rule, when it gives one)
+    } catch (error) {
       setToast({
         type: "error",
         title: "Error!",
-        message: "Failed to move work item to project. Please try again.",
+        message:
+          (error as { data?: { error?: string } } | undefined)?.data?.error ??
+          "Failed to move work item to project. Please try again.",
       });
+      // TEAMOS: end
     } finally {
       setIsMoving(false);
     }
@@ -394,6 +399,12 @@ export const IssueFormRoot = observer(function IssueFormRoot(props: IssueFormPro
             />
             {/* `-mr-1.5` lets the body reach the title's end edge: the scrollport's x-clip otherwise leaves it a few px short. */}
             <DialogBody tabIndex={0} render={<div className="vertical-scrollbar -mr-1.5 scrollbar-sm" />}>
+              {/* TEAMOS: begin (the project's work item templates and the picked one's fields: when creating, and
+                  in a draft's form, whose "Add to project" sends them) */}
+              {((!data?.id && !isDraft) || moveToIssue) && (
+                <TeamosTemplatePicker projectId={projectId} editorRef={editorRef} />
+              )}
+              {/* TEAMOS: end */}
               <IssueDescriptionEditor
                 control={control}
                 isDraft={isDraft}

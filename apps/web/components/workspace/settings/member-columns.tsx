@@ -11,6 +11,7 @@ import { Controller, useForm } from "react-hook-form";
 import { ROLE, EUserPermissions, EUserPermissionsLevel } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { DeactivatedUserOutline, DeleteOutline, MoreHorizontalOutline } from "@makeplane/propel/icons";
+import { UserPlusOutline } from "@makeplane/propel/icons"; // TEAMOS: Reactivate's icon
 import { Avatar } from "@makeplane/propel/components/avatar";
 import { Badge } from "@makeplane/propel/components/badge";
 import { Icon } from "@makeplane/propel/components/icon";
@@ -25,6 +26,14 @@ import { getFileURL } from "@plane/utils";
 // hooks
 import { useMember } from "@/hooks/store/use-member";
 import { useUser, useUserPermissions } from "@/hooks/store/user";
+// TEAMOS: begin (the instance admin's place is locked; only the super user manages admins; Reactivate)
+import {
+  TeamosInstanceAdminBadge,
+  useTeamosAdminRules,
+  useTeamosLockedMember,
+  useTeamosReactivate,
+} from "@/teamos/components/members/instance-admin";
+// TEAMOS: end
 
 export interface RowData {
   member: IWorkspaceMember;
@@ -59,6 +68,13 @@ export function NameColumn(props: NameProps) {
   // derived values
   const { avatar_url, display_name, email, first_name, id, last_name } = rowData.member;
   const isSuspended = rowData.is_active === false;
+  const teamosLocked = useTeamosLockedMember(workspaceSlug, id); // TEAMOS: the instance admin's place is locked
+  // TEAMOS: begin (an admin's row is the super user's to deactivate or reactivate; a deactivated row has Reactivate)
+  const teamosRules = useTeamosAdminRules(workspaceSlug, rowData.role);
+  const teamosReactivate = useTeamosReactivate();
+  const teamosNoMenu = teamosLocked || (id !== currentUser?.id && !teamosRules.canManage);
+  const teamosCanReactivate = isSuspended && isAdmin && teamosRules.canManage;
+  // TEAMOS: end
 
   return (
     <div className="group relative">
@@ -76,9 +92,37 @@ export function NameColumn(props: NameProps) {
           <span className="truncate">
             {first_name} {last_name}
           </span>
+          {/* TEAMOS: begin (why the instance admin's row has no menu and a fixed role) */}
+          <TeamosInstanceAdminBadge workspaceSlug={workspaceSlug} userId={id} />
+          {/* TEAMOS: end */}
         </div>
 
-        {!isSuspended && (isAdmin || id === currentUser?.id) && (
+        {/* TEAMOS: begin (Reactivate, for a deactivated member) */}
+        {teamosCanReactivate && (
+          <div className="opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100">
+            <Menu>
+              <MenuTrigger
+                render={
+                  <IconButton
+                    variant="ghost"
+                    size="sm"
+                    aria-label={t("aria_labels.common.more_actions")}
+                    icon={<Icon icon={MoreHorizontalOutline} />}
+                  />
+                }
+              />
+              <MenuContent side="bottom" align="end">
+                <MenuItem
+                  icon={<Icon icon={UserPlusOutline} />}
+                  label="Reactivate"
+                  onClick={() => void teamosReactivate(workspaceSlug, id, display_name || email || "The member")}
+                />
+              </MenuContent>
+            </Menu>
+          </div>
+        )}
+        {/* TEAMOS: end */}
+        {!isSuspended && !teamosNoMenu /* TEAMOS: no Remove or Leave */ && (isAdmin || id === currentUser?.id) && (
           <div className="opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100">
             <Menu>
               <MenuTrigger
@@ -121,7 +165,10 @@ export const AccountTypeColumn = observer(function AccountTypeColumn(props: Acco
   // derived values
   const isCurrentUser = currentUser?.id === rowData.member.id;
   const isAdminRole = allowPermissions([EUserPermissions.ADMIN], EUserPermissionsLevel.WORKSPACE);
-  const isRoleNonEditable = isCurrentUser || !isAdminRole;
+  const teamosLocked = useTeamosLockedMember(workspaceSlug, rowData.member.id); // TEAMOS: the instance admin's role
+  const teamosRules = useTeamosAdminRules(workspaceSlug, rowData.role); // TEAMOS: only the super user manages admins
+  const teamosRoleOptions = ROLE_OPTIONS.filter((o) => teamosRules.canMakeAdmin || o.key !== EUserPermissions.ADMIN); // TEAMOS
+  const isRoleNonEditable = isCurrentUser || !isAdminRole || teamosLocked || !teamosRules.canChangeRole; // TEAMOS: locked
   const isSuspended = rowData.is_active === false;
 
   return (
@@ -158,7 +205,7 @@ export const AccountTypeColumn = observer(function AccountTypeColumn(props: Acco
                     });
                   });
                 }}
-                getValues={() => ROLE_OPTIONS}
+                getValues={() => teamosRoleOptions /* TEAMOS: no Admin unless the super user */}
                 getOptionValue={(role) => String(role.key)}
                 getOptionLabel={(role) => role.label}
                 showSearch={false}

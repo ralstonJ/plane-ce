@@ -31,7 +31,7 @@ That is Plane's 13 containers and no more. The Compose project is named `teamos`
    - `APP_RELEASE`: the Plane release this repository is built on, from the `version` in `package.json`. Never set it to `stable`: that is Plane's newest release, and `space`, `live` and `proxy` must run the same Plane version as our images.
    - `SECRET_KEY`, `LIVE_SERVER_SECRET_KEY`, `POSTGRES_PASSWORD`, `RABBITMQ_PASSWORD`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`: fresh random values, printed nowhere.
 
-   It refuses to overwrite an existing `plane.env`, because the database and the queue already use its passwords. Given a path, it writes that file instead: `teamos/e2e/stack.sh` makes the env file of the end-to-end tests' installation so. Then, in `plane.env`, set `APP_DOMAIN` and `WEB_URL`, and `LISTEN_HTTP_PORT` and `LISTEN_HTTPS_PORT` if ports 80 and 443 are taken. `TEAMOS_RELEASE` is the tag the images were built with (`dev` by default), and `TEAMOS_REGISTRY` where they come from (`local` for images built on this machine).
+   It refuses to overwrite an existing `plane.env`, because the database and the queue already use its passwords. Given a path, it writes that file instead: `teamos/e2e/stack.sh` makes the env file of the end-to-end tests' installation so. Then, in `plane.env`, set `APP_DOMAIN` and `WEB_URL`, and `LISTEN_HTTP_PORT` and `LISTEN_HTTPS_PORT` if ports 80 and 443 are taken. Set `TEAMOS_ADMIN_EMAIL` to the address of whoever will set up God mode: only that address may, so nobody else who opens `/god-mode/` first takes the installation ([admin.md](../docs/admin.md#who-sets-it-up)). Left empty, the first to open it does, as in Plane. `TEAMOS_RELEASE` is the tag the images were built with (`dev` by default), and `TEAMOS_REGISTRY` where they come from (`local` for images built on this machine).
 
 3. Start it:
 
@@ -41,6 +41,10 @@ That is Plane's 13 containers and no more. The Compose project is named `teamos`
    ```
 
    The same `-f`, `-f` and `--env-file` go on every other `docker compose` command for this installation (`ps`, `logs`, `down`).
+
+Workspaces are created in God mode only: `docker-compose.teamos.yml` gives the api `DISABLE_WORKSPACE_CREATION` (`1` unless `plane.env` sets it), from which Plane sets its own God mode setting "Prevent anyone else from creating a workspace" the first time it starts. After that the setting is God mode's: changing the variable no longer changes it. How many workspaces the installation may hold (one unless set) is in God mode › TeamOS ([admin.md](../docs/admin.md#workspaces)).
+
+Sign-up is by invitation only and sign-in by a unique code emailed to the address, with no password in the web app: `plane.env` has `ENABLE_SIGNUP=0`, `ENABLE_EMAIL_PASSWORD=0` and `ENABLE_MAGIC_LINK_LOGIN=1` (the same are the defaults in `docker-compose.teamos.yml`), from which Plane sets its own God mode › Authentication settings, "Allow anyone to sign up even without an invite", "Passwords" and "Unique codes", the first time it starts. After that they are God mode's. A code needs email: set up God mode › Email right after the instance setup, since until then nobody can sign in to the web app; God mode keeps its own password ([backend.md](../docs/backend.md#sign-up-and-sign-in), [ADR 0008](../docs/adr/0008-sign-up-by-invitation-sign-in-by-code.md)).
 
 `TEAMOS_E2E` stays `0`. Only the installation of the end-to-end tests has `1` (`teamos/e2e/stack.sh` sets it), which lets `manage.py teamos_scenario` make workspaces and people in it ([teamos/e2e/README.md](../e2e/README.md)).
 
